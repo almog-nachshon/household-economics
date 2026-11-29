@@ -41,7 +41,8 @@ const hebrew = {
 };
 
 const localize = (source) => source.split("\n").map((line) => {
-  if (/\b(?:input\.\w+|alertcondition|plotshape)\(/.test(line)) return line;
+  // Inputs, plots and alerts need fixed titles, and lines already using ui() are bilingual.
+  if (/\b(?:input\.\w+|alertcondition|plotshape|plot)\(|\bui\(/.test(line)) return line;
   return line.replace(/"([^"\\]*)"/g, (literal, key) =>
     Object.hasOwn(hebrew, key) ? `ui(${literal}, ${JSON.stringify(hebrew[key])})` : literal);
 }).join("\n");
@@ -101,17 +102,13 @@ decisionAction() =>
 `;
 
 const technical = pine("household-daily-indicator.pine")
+  .replace(/^hebrewTables = .*\n/m, "")
+  .replace(/^ui\(string english.*\n/m, "")
   .replace(/\bshowPanel\b/g, "showTechnicalPanel")
   .replace(/\bpanel\b/g, "technicalPanel")
   .replace(/\bcell(?=\()/g, (word, offset, source) => source[offset - 1] === "." ? word : "technicalCell")
   .replace("table.new(position.top_right", "table.new(position.top_center")
-  .replace("table.new(position.bottom_right", "table.new(position.bottom_left")
-  .replaceAll("technicalPanel, 0, row, key", "technicalPanel, hebrewTables ? 1 : 0, row, key")
-  .replaceAll("technicalPanel, 1, row, val", "technicalPanel, hebrewTables ? 0 : 1, row, val")
-  .replaceAll("positionPanel, 0, row, key", "positionPanel, hebrewTables ? 1 : 0, row, key")
-  .replaceAll("positionPanel, 1, row, val", "positionPanel, hebrewTables ? 0 : 1, row, val")
-  .replace("table.cell(legend, 0, row, mark", "table.cell(legend, hebrewTables ? 1 : 0, row, mark")
-  .replace("table.cell(legend, 1, row, name", "table.cell(legend, hebrewTables ? 0 : 1, row, name");
+  .replace("table.new(position.bottom_right", "table.new(position.bottom_left");
 
 const investment = localize(pine("household-investment-indicator.pine")
   .replace(/^validChart = .*\n/m, "")
@@ -146,7 +143,7 @@ bgcolor(validChart and trendBackgroundMode != "Off" ? trendTint : na, title = "T
 
 const source = [
   "//@version=6",
-  'indicator("Household Portfolio Signals v1.5", overlay = true, max_boxes_count = 500)',
+  'indicator("Household Portfolio Signals v1.6", overlay = true, max_boxes_count = 500)',
   "// Built from the technical and investment indicators by scripts/build-tradingview-indicator.mjs.",
   "",
   'trendBackgroundMode = input.string("Chart trend", "Trend background", options = ["Chart trend", "Weekly trend", "Off"], group = "Background")',

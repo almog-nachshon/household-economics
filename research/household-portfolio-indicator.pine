@@ -1,5 +1,5 @@
 //@version=6
-indicator("Household Portfolio Signals v1.5", overlay = true, max_boxes_count = 500)
+indicator("Household Portfolio Signals v1.6", overlay = true, max_boxes_count = 500)
 // Built from the technical and investment indicators by scripts/build-tradingview-indicator.mjs.
 
 trendBackgroundMode = input.string("Chart trend", "Trend background", options = ["Chart trend", "Weekly trend", "Off"], group = "Background")
@@ -11,17 +11,22 @@ maxExtraAtr = input.float(0.5, "Max extra ATR / מרחק מרבי מהאיתות
 ui(string english, string hebrew) => hebrewTables ? hebrew : english
 
 // Signals use the chart interval.
+alertNow = input.bool(false, "התראה מיידית בנר פתוח (עלולה להתבטל) · Alert immediately")
+
 validChart = chart.is_standard and timeframe.in_seconds() <= timeframe.in_seconds("1W")
-showLevels = input.bool(true, "Show 20-bar support and resistance")
-showTarget = input.bool(true, "Show reference target")
-showTechnicalPanel = input.bool(true, "Show last confirmed bar")
-showZones = input.bool(true, "Show LONG take-profit / stop-loss zones")
-showLegend = input.bool(true, "Show line colors")
-positionGroup = "My long position (manual)"
-positionSymbol = input.symbol("AMEX:SPY", "Symbol", group = positionGroup)
-positionEntry = input.float(0, "Average entry price", minval = 0, group = positionGroup)
-positionShares = input.float(0, "Shares", minval = 0, group = positionGroup)
-reviewPrice = input.float(0, "Exit review level (0 = off)", minval = 0, group = positionGroup)
+showLevels = input.bool(true, "הצג תמיכה והתנגדות · Show support and resistance")
+showTarget = input.bool(true, "הצג יעד · Show target")
+showTechnicalPanel = input.bool(true, "הצג טבלת מצב · Show status table")
+showZones = input.bool(true, "הצג אזורי TP / SL · Show TP / SL zones")
+showLegend = input.bool(true, "הצג מקרא צבעים · Show line colors")
+showLevels2 = input.bool(true, "הצג קווים רוחביים (תמיכה והתנגדות) · Show horizontal levels")
+pivotLen = input.int(10, "רגישות הקווים הרוחביים (נרות לכל צד) · Level pivot bars", minval = 3, maxval = 50)
+levelCount = input.int(3, "כמה קווים מכל סוג · Levels per side", minval = 1, maxval = 10)
+positionGroup = "הפוזיציה שלי (ידני) · My position"
+positionSymbol = input.symbol("AMEX:SPY", "סימול · Symbol", group = positionGroup)
+positionEntry = input.float(0, "מחיר כניסה ממוצע · Average entry", minval = 0, group = positionGroup)
+positionShares = input.float(0, "כמות מניות · Shares", minval = 0, group = positionGroup)
+reviewPrice = input.float(0, "רמת יציאה (0 = כבוי) · Exit level", minval = 0, group = positionGroup)
 positionActive = validChart and ticker.standard(syminfo.tickerid) == positionSymbol and positionEntry > 0 and positionShares > 0
 reviewEnabled = positionActive and reviewPrice > 0
 ma20 = ta.sma(close, 20)
@@ -108,13 +113,13 @@ confirmedClose = barstate.isconfirmed ? close : close[1]
 reviewNow = reviewEnabled and not na(confirmedClose) and confirmedClose <= reviewPrice
 reviewCross = reviewNow and barstate.isconfirmed and close[1] > reviewPrice
 effectiveExit = longSetup ? math.max(exitLevel, breakout, barstate.isconfirmed ? ma50 : ma50[1]) : na
-plot(validChart ? ma20 : na, "SMA 20", color = #8b5cf6)
-plot(validChart ? ma50 : na, "SMA 50", color = #2962ff)
-plot(validChart ? ma200 : na, "SMA 200", color = #ff6d00)
-plot(validChart and showLevels ? upper : na, ui("20-bar resistance", "התנגדות 20 נרות"), color = color.new(#f23645, 65))
-plot(validChart and showLevels ? lower : na, ui("20-bar support", "תמיכה 20 נרות"), color = color.new(#089981, 65))
-plot(validChart ? effectiveExit : na, "Close-based invalidation", color = #c88721, style = plot.style_linebr)
-plot(validChart and showTarget ? target : na, "2R reference target", color = #00e676, style = plot.style_linebr)
+plot(validChart ? ma20 : na, "ממוצע 20 · SMA 20", color = #8b5cf6)
+plot(validChart ? ma50 : na, "ממוצע 50 · SMA 50", color = #2962ff)
+plot(validChart ? ma200 : na, "ממוצע 200 · SMA 200", color = #ff6d00)
+plot(validChart and showLevels ? upper : na, "התנגדות 20 נרות · resistance", color = color.new(#f23645, 65))
+plot(validChart and showLevels ? lower : na, "תמיכה 20 נרות · support", color = color.new(#089981, 65))
+plot(validChart ? effectiveExit : na, "סטופ נגרר · trailing stop", color = #c88721, style = plot.style_linebr)
+plot(validChart and showTarget ? target : na, "יעד 2R · target", color = #00e676, style = plot.style_linebr)
 plotshape(markLong, title = "BUY", text = "BUY\nקנייה", style = shape.labelup, location = location.belowbar, color = #089981, textcolor = color.white, size = size.small)
 plotshape(markExit, title = "SELL", text = "SELL\nמכירה", style = shape.labeldown, location = location.abovebar, color = #f23645, textcolor = color.white, size = size.small)
 
@@ -170,6 +175,26 @@ if barstate.islast and positionActive
     positionCell(3, ui("Exit review level", "רמה לבדיקת יציאה"), reviewEnabled ? price(reviewPrice) : ui("Off", "כבוי"))
     positionCell(4, ui("Latest confirmed close", "סגירה אחרונה"), price(confirmedClose) + (reviewNow ? ui(" · REVIEW EXIT", " · בדיקת יציאה") : ""), reviewNow ? #fbbf24 : color.white)
 
+// Horizontal levels: a line at each of the last swing highs (resistance, pink) and swing lows (support, green),
+// extended to the right with its price. A swing point needs pivotLen candles on each side, so a line appears
+// pivotLen candles after the high or low and then stays put. Only the newest levelCount of each kind are kept.
+ph = ta.pivothigh(high, pivotLen, pivotLen)
+pl = ta.pivotlow(low, pivotLen, pivotLen)
+var array<line> resistanceLines = array.new<line>()
+var array<line> supportLines = array.new<line>()
+var array<label> resistanceTags = array.new<label>()
+var array<label> supportTags = array.new<label>()
+addLevel(array<line> lines, array<label> tags, float level, color tint) =>
+    lines.push(line.new(bar_index - pivotLen, level, bar_index, level, extend = extend.right, color = tint, width = 2))
+    tags.push(label.new(bar_index - pivotLen, level, price(level), style = label.style_none, textcolor = tint, size = size.small))
+    if lines.size() > levelCount
+        line.delete(lines.shift())
+        label.delete(tags.shift())
+if validChart and showLevels2 and not na(ph)
+    addLevel(resistanceLines, resistanceTags, ph, #e91e63)
+if validChart and showLevels2 and not na(pl)
+    addLevel(supportLines, supportTags, pl, #4caf50)
+
 // LONG zones, like the Long Position tool: green from the entry up to the 2R target (TP), red from the entry down to
 // the stop at entry (SL). They grow while the setup is open and stop at the SELL.
 var box tpZone = na
@@ -194,17 +219,18 @@ if barstate.islast and showZones and reviewEnabled and reviewPrice < positionEnt
     myTp := box.new(bar_index - 30, myTarget, bar_index + 10, positionEntry, border_color = color.new(#00e676, 30), bgcolor = color.new(#00e676, 85), text = "TP " + price(myTarget), text_color = #00e676, text_size = size.small, text_halign = text.align_right, text_valign = text.align_top)
     mySl := box.new(bar_index - 30, positionEntry, bar_index + 10, reviewPrice, border_color = color.new(#f23645, 30), bgcolor = color.new(#f23645, 85), text = "SL " + price(reviewPrice), text_color = #f23645, text_size = size.small, text_halign = text.align_right, text_valign = text.align_bottom)
 
-// Alerts with the plan: create one alert with "Any alert() function call". Sent when the candle closes.
+// Alerts with the plan: create one alert with "Any alert() function call". Sent when the candle closes, or right away
+// when "Alert immediately" is on (a live signal can still vanish before the close).
 if markLong
-    alert(syminfo.ticker + " BUY / קנייה · " + timeframe.period + " · " + price(close) + " · TP " + price(target) + " · SL " + price(stopAtEntry), alert.freq_once_per_bar_close)
+    alert(syminfo.ticker + " BUY / קנייה · " + timeframe.period + " · " + price(close) + " · TP " + price(target) + " · SL " + price(stopAtEntry), alertNow ? alert.freq_once_per_bar : alert.freq_once_per_bar_close)
 if markExit
-    alert(syminfo.ticker + " SELL / מכירה · " + timeframe.period + " · " + price(close) + " · " + lastEvent, alert.freq_once_per_bar_close)
+    alert(syminfo.ticker + " SELL / מכירה · " + timeframe.period + " · " + price(close) + " · " + lastEvent, alertNow ? alert.freq_once_per_bar : alert.freq_once_per_bar_close)
 
 // What each line's color means.
-var table legend = table.new(position.middle_right, 2, 13, bgcolor = color.new(#161b25, 12))
+var table legend = table.new(position.middle_right, 2, 15, bgcolor = color.new(#161b25, 12))
 legendRow(int row, string mark, color tint, string name) =>
     table.cell(legend, hebrewTables ? 1 : 0, row, mark, text_color = tint, text_size = size.small)
-    table.cell(legend, hebrewTables ? 0 : 1, row, name, text_color = #d1d4dc, text_size = size.small, text_halign = text.align_left)
+    table.cell(legend, hebrewTables ? 0 : 1, row, name, text_color = #d1d4dc, text_size = size.small, text_halign = hebrewTables ? text.align_right : text.align_left)
 
 if barstate.islast and showLegend and validChart
     legendRow(0, "", color.white, ui("Line colors", "צבעי הקווים"))
@@ -219,7 +245,9 @@ if barstate.islast and showLegend and validChart
     legendRow(9, "███", #f23645, ui("SL zone · stop loss", "אזור SL · סטופ לוס"))
     legendRow(10, "╍╍", #38bdf8, ui("My entry price", "מחיר הכניסה שלי"))
     legendRow(11, "╍╍", #f59e0b, ui("My exit review level", "רמת היציאה שלי"))
-    legendRow(12, "BUY / SELL", color.white, ui("Signal on the candle", "האיתות על הנר"))
+    legendRow(12, "━━", #e91e63, ui("Horizontal resistance (swing high)", "קו רוחבי · התנגדות (שיא)"))
+    legendRow(13, "━━", #4caf50, ui("Horizontal support (swing low)", "קו רוחבי · תמיכה (שפל)"))
+    legendRow(14, "BUY / SELL", color.white, ui("Signal on the candle", "האיתות על הנר"))
 
 // The investment regime uses completed weekly candles.
 // The investment rules use weekly bars, including on intraday and daily charts.
