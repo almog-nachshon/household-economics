@@ -1,13 +1,14 @@
 //@version=6
-indicator("Household Technical Signals v4", overlay = true)
+indicator("Household Technical Signals v5", overlay = true, max_boxes_count = 500)
 
 validChart = chart.is_standard and timeframe.in_seconds() <= timeframe.in_seconds("1W")
 showLevels = input.bool(true, "Show 20-bar support and resistance")
 showTarget = input.bool(true, "Show reference target")
 showPanel = input.bool(true, "Show last confirmed bar")
-showBear = input.bool(true, "Show early bearish warnings")
+showZones = input.bool(true, "Show LONG take-profit / stop-loss zones")
+showLegend = input.bool(true, "Show line colors")
 positionGroup = "My long position (manual)"
-positionSymbol = input.symbol("NASDAQ:NVDA", "Symbol", group = positionGroup)
+positionSymbol = input.symbol("AMEX:SPY", "Symbol", group = positionGroup)
 positionEntry = input.float(0, "Average entry price", minval = 0, group = positionGroup)
 positionShares = input.float(0, "Shares", minval = 0, group = positionGroup)
 reviewPrice = input.float(0, "Exit review level (0 = off)", minval = 0, group = positionGroup)
@@ -36,10 +37,8 @@ weekTrend = request.security(syminfo.tickerid, "1W", weeklyTrend(), lookahead = 
 up = close > ma50 and ma50 > ma200
 down = close < ma50 and ma50 < ma200
 longTrigger = not na(ma200[1]) and up and close > upper and volumeConfirmed and (close[1] <= upper or not up[1] or not volumeConfirmed[1])
-shortTrigger = not na(ma200[1]) and down and close < lower and volumeConfirmed and (close[1] >= lower or not down[1] or not volumeConfirmed[1])
 
 var bool longSetup = false
-var bool shortWatch = false
 var float peak = na
 var float exitLevel = na
 var float breakout = na
@@ -52,18 +51,18 @@ var string lastTrend = "Waiting for history"
 var float lastVolume = na
 var float lastRsi = na
 var float lastAtr = na
-var float lastSupport = na
 var float lastClosePrice = na
+var float stopAtEntry = na
 bool markLong = false
 bool markExit = false
-bool markShort = false
 
-if validChart and barstate.isconfirmed and not na(ma200)
+// Live: runs on every tick of the forming candle too (1-minute charts included). Pine rolls the state back before
+// each live tick and keeps it only when the candle closes, so a live BUY/SELL can still vanish until that close.
+if validChart and not na(ma200)
     lastTrend := up ? "Up" : down ? "Down" : "Mixed"
     lastVolume := relativeVolume
     lastRsi := rsi14
     lastAtr := atr14
-    lastSupport := lower
     lastClosePrice := close
     if longSetup and (close < breakout or close < ma50 or close < exitLevel)
         markExit := true
@@ -74,32 +73,25 @@ if validChart and barstate.isconfirmed and not na(ma200)
         breakout := na
         entry := na
         target := na
+        stopAtEntry := na
     else if not longSetup and longTrigger
         markLong := true
         longSetup := true
-        shortWatch := false
         peak := close
         exitLevel := math.max(0, peak - 3 * atr14)
         breakout := upper
         entry := close
         risk = entry - math.max(exitLevel, breakout, ma50)
         target := risk > 0 ? entry + 2 * risk : na
+        stopAtEntry := risk > 0 ? entry - risk : na
         lastEvent := "LONG · breakout"
-    else if not longSetup and not shortWatch and shortTrigger
-        markShort := true
-        shortWatch := true
-        lastEvent := "SHORT · breakdown watch"
-    if markLong or markExit or markShort
+    if markLong or markExit
         lastEventTime := time_close
         lastEventPrice := close
-    if shortWatch and not down
-        shortWatch := false
     if longSetup
         peak := math.max(peak, close)
         exitLevel := math.max(exitLevel, peak - 3 * atr14)
 
-bearishPrice = close < ma50 and close < ma200
-markBear = showBear and validChart and barstate.isconfirmed and not na(ma200[1]) and bearishPrice and not bearishPrice[1] and not markShort
 confirmedClose = barstate.isconfirmed ? close : close[1]
 reviewNow = reviewEnabled and not na(confirmedClose) and confirmedClose <= reviewPrice
 reviewCross = reviewNow and barstate.isconfirmed and close[1] > reviewPrice
@@ -110,15 +102,12 @@ plot(validChart ? ma200 : na, "SMA 200", color = #ff6d00)
 plot(validChart and showLevels ? upper : na, "20-bar resistance", color = color.new(#f23645, 65))
 plot(validChart and showLevels ? lower : na, "20-bar support", color = color.new(#089981, 65))
 plot(validChart ? effectiveExit : na, "Close-based invalidation", color = #c88721, style = plot.style_linebr)
-plot(validChart and showTarget ? target : na, "2R reference target", color = #089981, style = plot.style_linebr)
-plotshape(markLong, title = "Long setup", text = "LONG", style = shape.labelup, location = location.belowbar, color = #089981, textcolor = color.white, size = size.tiny)
-plotshape(markExit, title = "Long setup exit", text = "EXIT", style = shape.labeldown, location = location.abovebar, color = #c88721, textcolor = color.white, size = size.tiny)
-plotshape(markShort, title = "Short watch only", text = "SHORT", style = shape.labeldown, location = location.abovebar, color = #f23645, textcolor = color.white, size = size.tiny)
-plotshape(markBear and not markExit, title = "Early bearish trend", text = "BEAR", style = shape.labeldown, location = location.abovebar, color = #934653, textcolor = color.white, size = size.tiny)
+plot(validChart and showTarget ? target : na, "2R reference target", color = #00e676, style = plot.style_linebr)
+plotshape(markLong, title = "BUY", text = "BUY\nקנייה", style = shape.labelup, location = location.belowbar, color = #089981, textcolor = color.white, size = size.small)
+plotshape(markExit, title = "SELL", text = "SELL\nמכירה", style = shape.labeldown, location = location.abovebar, color = #f23645, textcolor = color.white, size = size.small)
 
-alertcondition(markLong, "LONG watch", "{{ticker}}: confirmed breakout on {{interval}} at {{close}}.")
-alertcondition(markExit, "EXIT", "{{ticker}}: confirmed invalidation on {{interval}} at {{close}}.")
-alertcondition(markShort, "SHORT watch", "{{ticker}}: confirmed breakdown on {{interval}} at {{close}}. Watch only.")
+alertcondition(markLong and barstate.isconfirmed, "BUY · קנייה", "{{ticker}} BUY / קנייה on {{interval}} at {{close}}")
+alertcondition(markExit and barstate.isconfirmed, "SELL · מכירה", "{{ticker}} SELL / מכירה on {{interval}} at {{close}}")
 alertcondition(reviewCross, "My position · review exit", "{{ticker}} closed on {{interval}} at {{close}}, at or below your manually selected review level.")
 
 extendLevel(line existing, float level, color tint) =>
@@ -139,33 +128,13 @@ if barstate.islast and positionActive
 
 value(float x) => na(x) ? "—" : str.tostring(x, "#.##")
 price(float x) => na(x) ? "—" : str.tostring(x, format.mintick)
-var table panel = table.new(position.top_right, 2, 9, bgcolor = color.new(#161b25, 12))
+var table panel = table.new(position.top_right, 2, 8, bgcolor = color.new(#161b25, 12))
 cell(int row, string key, string val) =>
     table.cell(panel, 0, row, key, text_color = #b8c5da)
     table.cell(panel, 1, row, val, text_color = color.white)
 
-shortStatus() =>
-    needsLevel = lastClosePrice >= lastSupport
-    needsVolume = na(lastVolume) or lastVolume < 1.25
-    if na(lastClosePrice)
-        "Waiting for history"
-    else if shortWatch
-        "Breakdown watch active"
-    else if longSetup
-        "LONG setup still active"
-    else if lastTrend != "Down"
-        "Downtrend required"
-    else if needsLevel and needsVolume
-        "Close < " + price(lastSupport) + " and volume ≥ 1.25×"
-    else if needsLevel
-        "Needs close below " + price(lastSupport)
-    else if needsVolume
-        "Needs volume ≥ 1.25×"
-    else
-        "Waiting for a fresh breakdown"
-
 if barstate.islast and showPanel
-    cell(0, "Setup · " + timeframe.period, validChart ? (longSetup ? "LONG watch" : shortWatch ? "SHORT watch" : "Waiting") : "Use standard candles at 1W or shorter")
+    cell(0, "Setup · " + timeframe.period, validChart ? (longSetup ? "LONG watch" : "Waiting") : "Use standard candles at 1W or shorter")
     if validChart
         cell(1, "Chart / prior week", lastTrend + " / " + weekTrend)
         cell(2, "Last signal", lastEvent)
@@ -174,7 +143,6 @@ if barstate.islast and showPanel
         cell(5, "Entry / invalidation", price(entry) + " / " + price(effectiveExit))
         cell(6, "2R reference / ATR", price(target) + " / " + price(lastAtr))
         cell(7, "RSI / relative volume", value(lastRsi) + " / " + value(lastVolume))
-        cell(8, "SHORT checklist", shortStatus())
 
 var table positionPanel = table.new(position.bottom_right, 2, 5, bgcolor = #161b25)
 positionCell(int row, string key, string val, color tint = color.white) =>
@@ -189,3 +157,54 @@ if barstate.islast and positionActive
     positionCell(2, "Open P/L before fees", value(pnl) + " " + syminfo.currency + " / " + value(pnlPct) + "%", pnl < 0 ? #fda4af : #6ee7b7)
     positionCell(3, "Exit review level", reviewEnabled ? price(reviewPrice) : "Off")
     positionCell(4, "Latest confirmed close", price(confirmedClose) + (reviewNow ? " · REVIEW EXIT" : ""), reviewNow ? #fbbf24 : color.white)
+
+// LONG zones, like the Long Position tool: green from the entry up to the 2R target (TP), red from the entry down to
+// the stop at entry (SL). They grow while the setup is open and stop at the SELL.
+var box tpZone = na
+var box slZone = na
+if validChart and showZones and markLong and not na(target)
+    tpZone := box.new(bar_index, target, bar_index + 5, entry, border_color = color.new(#00e676, 30), bgcolor = color.new(#00e676, 82), text = "TP " + price(target) + "  +" + value(100 * (target / entry - 1)) + "%", text_color = #00e676, text_size = size.small, text_halign = text.align_right, text_valign = text.align_top)
+    slZone := box.new(bar_index, entry, bar_index + 5, stopAtEntry, border_color = color.new(#f23645, 30), bgcolor = color.new(#f23645, 82), text = "SL " + price(stopAtEntry) + "  -" + value(100 * (1 - stopAtEntry / entry)) + "%", text_color = #f23645, text_size = size.small, text_halign = text.align_right, text_valign = text.align_bottom)
+if not na(tpZone)
+    box.set_right(tpZone, longSetup ? bar_index + 5 : bar_index)
+    box.set_right(slZone, longSetup ? bar_index + 5 : bar_index)
+    if not longSetup
+        tpZone := na
+        slZone := na
+
+// The same zones for a position entered by hand: SL at the review level, TP at 2R above the entry.
+var box myTp = na
+var box mySl = na
+if barstate.islast and showZones and reviewEnabled and reviewPrice < positionEntry
+    myTarget = positionEntry + 2 * (positionEntry - reviewPrice)
+    box.delete(myTp)
+    box.delete(mySl)
+    myTp := box.new(bar_index - 30, myTarget, bar_index + 10, positionEntry, border_color = color.new(#00e676, 30), bgcolor = color.new(#00e676, 85), text = "TP " + price(myTarget), text_color = #00e676, text_size = size.small, text_halign = text.align_right, text_valign = text.align_top)
+    mySl := box.new(bar_index - 30, positionEntry, bar_index + 10, reviewPrice, border_color = color.new(#f23645, 30), bgcolor = color.new(#f23645, 85), text = "SL " + price(reviewPrice), text_color = #f23645, text_size = size.small, text_halign = text.align_right, text_valign = text.align_bottom)
+
+// Alerts with the plan: create one alert with "Any alert() function call". Sent when the candle closes.
+if markLong
+    alert(syminfo.ticker + " BUY / קנייה · " + timeframe.period + " · " + price(close) + " · TP " + price(target) + " · SL " + price(stopAtEntry), alert.freq_once_per_bar_close)
+if markExit
+    alert(syminfo.ticker + " SELL / מכירה · " + timeframe.period + " · " + price(close) + " · " + lastEvent, alert.freq_once_per_bar_close)
+
+// What each line's color means.
+var table legend = table.new(position.middle_right, 2, 13, bgcolor = color.new(#161b25, 12))
+legendRow(int row, string mark, color tint, string name) =>
+    table.cell(legend, 0, row, mark, text_color = tint, text_size = size.small)
+    table.cell(legend, 1, row, name, text_color = #d1d4dc, text_size = size.small, text_halign = text.align_left)
+
+if barstate.islast and showLegend and validChart
+    legendRow(0, "", color.white, "Line colors")
+    legendRow(1, "━━", #8b5cf6, "SMA 20 · short average")
+    legendRow(2, "━━", #2962ff, "SMA 50 · medium average")
+    legendRow(3, "━━", #ff6d00, "SMA 200 · long trend")
+    legendRow(4, "━━", #f23645, "20-bar resistance")
+    legendRow(5, "━━", #089981, "20-bar support")
+    legendRow(6, "━━", #c88721, "Trailing stop")
+    legendRow(7, "━━", #00e676, "2R target")
+    legendRow(8, "███", #00e676, "TP zone · take profit")
+    legendRow(9, "███", #f23645, "SL zone · stop loss")
+    legendRow(10, "╍╍", #38bdf8, "My entry price")
+    legendRow(11, "╍╍", #f59e0b, "My exit review level")
+    legendRow(12, "BUY / SELL", color.white, "Signal on the candle")

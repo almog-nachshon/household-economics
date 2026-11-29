@@ -1,6 +1,6 @@
 import Logo from "@/components/Logo";
 import Info from "@/components/Info";
-import PriceChart from "@/components/PriceChart";
+import LiveChart from "@/components/LiveChart";
 import ResearchPanel from "@/components/ResearchPanel";
 import KoyfinResearch from "@/components/KoyfinResearch";
 import TechPanel from "@/components/TechPanel";
@@ -13,7 +13,8 @@ const signed = (x) => (x == null ? "—" : `${x > 0 ? "+" : ""}${(x * 100).toFix
 const Ret = ({ x }) => <span className={x > 0 ? "pos" : x < 0 ? "neg" : ""}>{signed(x)}</span>;
 // The symbol's chart on TradingView: London funds and the metals go by their TradingView names.
 const TV_NAMES = { "GC=F": "TVC:GOLD", "SI=F": "TVC:SILVER", "HG=F": "COMEX:HG1!" };
-const tvUrl = (s) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(TV_NAMES[s] ?? (s.endsWith(".L") ? `LSE:${s.slice(0, -2)}` : s))}`;
+const tvName = (s) => TV_NAMES[s] ?? (s.endsWith(".L") ? `LSE:${s.slice(0, -2)}` : s);
+const tvUrl = (s) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvName(s))}`;
 const day = (d) => (d ? new Date(d).toLocaleDateString("he-IL", { timeZone: "UTC" }) : "—");
 
 // Everything about one stock, fund or metal, opened from its row in the holdings or ranking table: the status and why
@@ -71,7 +72,7 @@ export default function Details({ symbol, name, type, bucket, q, h, st, tech, en
         {changed && <p className="label">במחקר הקודם: {changed.join(" ")}.</p>}
       </div>
 
-      <PriceChart symbol={symbol} />
+      <LiveChart symbol={symbol} tvSymbol={tvName(symbol)} />
 
       <details className="dt-more">
         <summary>📊 המספרים והניתוח הטכני</summary>

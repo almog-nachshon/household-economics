@@ -33,6 +33,11 @@ const hebrew = {
   "Average entry / chart price": "מחיר כניסה / מחיר גרף", "Open P/L before fees": "רווח או הפסד לפני עמלות",
   "Exit review level": "רמה לבדיקת יציאה", "Latest confirmed close": "סגירה אחרונה",
   " · REVIEW EXIT": " · בדיקת יציאה",
+  "Line colors": "צבעי הקווים", "SMA 20 · short average": "ממוצע 20 · קצר", "SMA 50 · medium average": "ממוצע 50 · בינוני",
+  "SMA 200 · long trend": "ממוצע 200 · מגמה ארוכה", "20-bar resistance": "התנגדות 20 נרות", "20-bar support": "תמיכה 20 נרות",
+  "Trailing stop": "סטופ נגרר", "2R target": "יעד 2R", "TP zone · take profit": "אזור TP · לקיחת רווח",
+  "SL zone · stop loss": "אזור SL · סטופ לוס", "My entry price": "מחיר הכניסה שלי", "My exit review level": "רמת היציאה שלי",
+  "Signal on the candle": "האיתות על הנר",
 };
 
 const localize = (source) => source.split("\n").map((line) => {
@@ -57,7 +62,6 @@ plannedRisk = entryPlan ? maxEntry - effectiveExit : na
 quantityReady = entryPlan and planCash > 0 and planRisk > 0 and maxEntry > 0 and plannedRisk > 0
 plannedShares = quantityReady ? math.floor(math.min(planCash / maxEntry, planRisk / plannedRisk)) : na
 
-alertcondition(entryPlan and barstate.isconfirmed, "Entry plan ready", "{{ticker}}: a new breakout aligns with the confirmed weekly trend. Review the price and risk before placing any order.")
 
 decisionReason() =>
     if reviewNow
@@ -105,7 +109,9 @@ const technical = pine("household-daily-indicator.pine")
   .replaceAll("technicalPanel, 0, row, key", "technicalPanel, hebrewTables ? 1 : 0, row, key")
   .replaceAll("technicalPanel, 1, row, val", "technicalPanel, hebrewTables ? 0 : 1, row, val")
   .replaceAll("positionPanel, 0, row, key", "positionPanel, hebrewTables ? 1 : 0, row, key")
-  .replaceAll("positionPanel, 1, row, val", "positionPanel, hebrewTables ? 0 : 1, row, val");
+  .replaceAll("positionPanel, 1, row, val", "positionPanel, hebrewTables ? 0 : 1, row, val")
+  .replace("table.cell(legend, 0, row, mark", "table.cell(legend, hebrewTables ? 1 : 0, row, mark")
+  .replace("table.cell(legend, 1, row, name", "table.cell(legend, hebrewTables ? 0 : 1, row, name");
 
 const investment = localize(pine("household-investment-indicator.pine")
   .replace(/^validChart = .*\n/m, "")
@@ -116,7 +122,6 @@ const investment = localize(pine("household-investment-indicator.pine")
   .replace("table.new(position.top_right, 2, 9", "table.new(position.top_right, 2, 15")
   .replace("panel, 0, row, key", "panel, hebrewTables ? 1 : 0, row, key")
   .replace("panel, 1, row, value", "panel, hebrewTables ? 0 : 1, row, value")
-  .replace("holdings, col, row, value", "holdings, hebrewTables ? 4 - col : col, row, value")
   .replace(/^( +cell\()(\d+)/gm, (_, start, row) => start + (Number(row) + 6)))
   .replace("if barstate.islast and showInvestmentPanel", `${decision}
 if barstate.islast and showInvestmentPanel
@@ -141,7 +146,7 @@ bgcolor(validChart and trendBackgroundMode != "Off" ? trendTint : na, title = "T
 
 const source = [
   "//@version=6",
-  'indicator("Household Portfolio Signals v1.3", overlay = true)',
+  'indicator("Household Portfolio Signals v1.4", overlay = true, max_boxes_count = 500)',
   "// Built from the technical and investment indicators by scripts/build-tradingview-indicator.mjs.",
   "",
   'trendBackgroundMode = input.string("Chart trend", "Trend background", options = ["Chart trend", "Weekly trend", "Off"], group = "Background")',
@@ -155,7 +160,7 @@ const source = [
   "// Signals use the chart interval.",
   localize(technical),
   "",
-  "// Investment regime and portfolio holdings use completed weekly candles.",
+  "// The investment regime uses completed weekly candles.",
   investment,
   "",
   trendBackground,
