@@ -9,7 +9,7 @@ const hebrew = {
   "Investment view": "תמונת השקעה", "ETF · Review allocation": "קרן סל · בדיקת הקצאה",
   "Stock · Review thesis": "מניה · בדיקת התזה", "Last confirmed regime": "מגמה שבועית מאושרת",
   "40W average / distance": "ממוצע 40 שבועות / מרחק", "52W price return": "תשואת מחיר ב־52 שבועות",
-  "Below 52W high": "מרחק מהשיא השנתי", "Vs ": "מול ", " · prior week": " · שבוע קודם",
+  "Below 52W high": "מרחק מהשיא השנתי", "Vs ": "מול ", " · last closed week": " · שבוע סגור אחרון",
   "Off": "כבוי", "Unavailable / currency mismatch": "חסר נתון או מטבע שונה", " pp": " נק׳ אחוז",
   "Last change (Israel)": "שינוי מגמה אחרון · ישראל", "Price at change": "מחיר בשינוי המגמה",
   "Latest close (Israel)": "סגירת השבוע · ישראל", "Use standard candles at 1W or shorter": "בחר נרות רגילים, שבוע ומטה",
@@ -19,7 +19,7 @@ const hebrew = {
   "My holdings": "ההחזקות שלי", "Prior week": "שבוע קודם", "52W": "52 שבועות", "From high": "מרחק מהשיא",
   "Closed": "תאריך סגירה", "ETF": "קרן סל", "Stock": "מניה",
   "Setup · ": "מצב טכני · ", "LONG watch": "פריצה למעקב", "SHORT watch": "שבירה למעקב", "Waiting": "ממתין",
-  "Chart / prior week": "מגמת הגרף / השבוע הקודם", "Up": "עולה", "Down": "יורדת",
+  "Chart / last closed week": "מגמת הגרף / השבוע הסגור", "Up": "עולה", "Down": "יורדת",
   "Last signal": "איתות אחרון", "None": "אין", "Close (Israel time)": "סגירה · שעון ישראל",
   "Signal price": "מחיר האיתות", "Entry / invalidation": "מחיר פריצה / פסילה", "2R reference / ATR": "יעד ייחוס 2R / ATR",
   "RSI / relative volume": "RSI / מחזור יחסי", "SHORT checklist": "תנאים לשבירה",
@@ -146,7 +146,7 @@ bgcolor(validChart and trendBackgroundMode != "Off" ? trendTint : na, title = "T
 
 const source = [
   "//@version=6",
-  'indicator("Household Portfolio Signals v1.4", overlay = true, max_boxes_count = 500)',
+  'indicator("Household Portfolio Signals v1.5", overlay = true, max_boxes_count = 500)',
   "// Built from the technical and investment indicators by scripts/build-tradingview-indicator.mjs.",
   "",
   'trendBackgroundMode = input.string("Chart trend", "Trend background", options = ["Chart trend", "Weekly trend", "Off"], group = "Background")',

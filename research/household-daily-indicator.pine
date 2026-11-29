@@ -1,5 +1,5 @@
 //@version=6
-indicator("Household Technical Signals v5", overlay = true, max_boxes_count = 500)
+indicator("Household Technical Signals v5.1", overlay = true, max_boxes_count = 500)
 
 validChart = chart.is_standard and timeframe.in_seconds() <= timeframe.in_seconds("1W")
 showLevels = input.bool(true, "Show 20-bar support and resistance")
@@ -29,11 +29,13 @@ change = ta.change(close)
 gain = ta.sma(math.max(0, change), 14)
 loss = ta.sma(math.max(0, -change), 14)
 rsi14 = gain + loss > 0 ? 100 * gain / (gain + loss) : na
+// The last closed week's trend (an open week returns the week before), each week arriving on the candle that closes it.
 weeklyTrend() =>
     fast = ta.sma(close, 10)
     slow = ta.sma(close, 40)
-    na(slow[1]) ? "Waiting for history" : close[1] > fast[1] and fast[1] > slow[1] ? "Up" : close[1] < fast[1] and fast[1] < slow[1] ? "Down" : "Mixed"
-weekTrend = request.security(syminfo.tickerid, "1W", weeklyTrend(), lookahead = barmerge.lookahead_on)
+    t = na(slow) ? "Waiting for history" : close > fast and fast > slow ? "Up" : close < fast and fast < slow ? "Down" : "Mixed"
+    barstate.isconfirmed ? t : t[1]
+weekTrend = request.security(syminfo.tickerid, "1W", weeklyTrend(), lookahead = barmerge.lookahead_off)
 up = close > ma50 and ma50 > ma200
 down = close < ma50 and ma50 < ma200
 longTrigger = not na(ma200[1]) and up and close > upper and volumeConfirmed and (close[1] <= upper or not up[1] or not volumeConfirmed[1])
@@ -136,7 +138,7 @@ cell(int row, string key, string val) =>
 if barstate.islast and showPanel
     cell(0, "Setup · " + timeframe.period, validChart ? (longSetup ? "LONG watch" : "Waiting") : "Use standard candles at 1W or shorter")
     if validChart
-        cell(1, "Chart / prior week", lastTrend + " / " + weekTrend)
+        cell(1, "Chart / last closed week", lastTrend + " / " + weekTrend)
         cell(2, "Last signal", lastEvent)
         cell(3, "Close (Israel time)", na(lastEventTime) ? "—" : str.format_time(lastEventTime, "dd/MM/yyyy HH:mm", "Asia/Jerusalem"))
         cell(4, "Signal price", price(lastEventPrice))

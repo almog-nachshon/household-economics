@@ -1,5 +1,5 @@
 //@version=6
-indicator("Household Investment Compass v2.1", overlay = true)
+indicator("Household Investment Compass v2.2", overlay = true)
 
 // The investment rules use weekly bars, including on intraday and daily charts.
 benchmark = input.symbol("AMEX:SPY", "Benchmark")
@@ -13,63 +13,52 @@ weeklyMetrics() =>
     peak = ta.highest(high, 52)
     belowPeak = peak > 0 ? 100 * (close / peak - 1) : na
     enoughHistory = not na(sma40) and not na(yearReturn)
+    // Positive: above the 40-week average and up over the year. Weak: below the 40-week average (the long trend
+    // broke), whatever the year did. A stock 20% under its average is not "positive" because it rose a year ago.
     up = enoughHistory and close > sma40 and yearReturn > 0
-    down = enoughHistory and close < sma40 and yearReturn < 0
+    down = enoughHistory and close < sma40
     [sma40, yearReturn, belowPeak, enoughHistory, up, down]
 
+// The regime follows the last two closed weeks: two positive = Positive, two weak = Weak, anything else = Mixed.
 weeklyState() =>
     [sma40, yearReturn, belowPeak, enoughHistory, up, down] = weeklyMetrics()
-    var int state = 0
     var int changedAt = na
     var float changedPrice = na
     status = not enoughHistory ? na : up ? (up[1] ? 2 : 1) : down ? (down[1] ? -2 : -1) : 0
-    event = status == 2 and state != 1 ? 1 : status == -2 and state != -1 ? -1 : 0
-    if event != 0
-        state := event
+    regime = na(status) ? 0 : status == 2 ? 1 : status == -2 ? -1 : 0
+    if regime != nz(regime[1])
         changedAt := time_close
         changedPrice := close
     distance = enoughHistory ? 100 * (close / sma40 - 1) : na
-    [sma40, yearReturn, belowPeak, distance, status, state, event, time_close, changedAt, changedPrice]
+    [sma40, yearReturn, belowPeak, distance, status, regime, time_close, changedAt, changedPrice]
 
-priorWeeklyState() =>
-    [sma40, yearReturn, belowPeak, distance, status, state, event, closedAt, changedAt, changedPrice] = weeklyState()
-    [sma40[1], yearReturn[1], belowPeak[1], distance[1], status[1], state[1], event[1], closedAt[1], changedAt[1], changedPrice[1]]
+// Only closed weeks: on a live (still open) week this returns the week before; once the week closes, that week.
+// With lookahead off a lower-interval chart gets each week on the candle that closes it, so nothing repaints and
+// nothing is a week late.
+closedWeek() =>
+    [sma40, yearReturn, belowPeak, distance, status, regime, closedAt, changedAt, changedPrice] = weeklyState()
+    done = barstate.isconfirmed
+    [done ? sma40 : sma40[1], done ? yearReturn : yearReturn[1], done ? belowPeak : belowPeak[1], done ? distance : distance[1], done ? status : status[1], done ? regime : regime[1], done ? closedAt : closedAt[1], done ? changedAt : changedAt[1], done ? changedPrice : changedPrice[1]]
 
 benchmarkWeeks() =>
-    [close[1], close[53], time[1], time[53], syminfo.currency]
+    done = barstate.isconfirmed
+    [done ? close : close[1], done ? close[52] : close[53], done ? time : time[1], done ? time[52] : time[53], syminfo.currency]
 
-weeklyChart = timeframe.isweekly and timeframe.multiplier == 1
 validChart = chart.is_standard and timeframe.in_seconds() <= timeframe.in_seconds("1W")
-[localAverage, localMomentum, localDrawdown, localDistance, localStatus, localRegime, localEvent, localClose, localChange, localChangePrice] = weeklyState()
-[weekAverage, weekMomentum, weekDrawdown, weekDistance, weekStatus, weekRegime, weekEvent, weekClose, weekChange, weekChangePrice] = request.security(syminfo.tickerid, "1W", priorWeeklyState(), lookahead = barmerge.lookahead_on)
-nativeClose = weeklyChart and barstate.isconfirmed
-confirmedAverage = nativeClose ? localAverage : weekAverage
-confirmedMomentum = nativeClose ? localMomentum : weekMomentum
-confirmedDrawdown = nativeClose ? localDrawdown : weekDrawdown
-confirmedDistance = nativeClose ? localDistance : weekDistance
-status = nativeClose ? localStatus : weekStatus
-regime = nativeClose ? localRegime : weekRegime
-lastClose = nativeClose ? localClose : weekClose
-lastChange = nativeClose ? localChange : weekChange
-changePrice = nativeClose ? localChangePrice : weekChangePrice
-// On lower chart intervals mark only the first closed candle carrying the newly confirmed week.
-newWeekData = not na(weekClose[1]) and weekClose != weekClose[1]
-event = nativeClose ? localEvent : newWeekData and not weeklyChart ? weekEvent : 0
-addReview = validChart and barstate.isconfirmed and event == 1
-riskReview = validChart and barstate.isconfirmed and event == -1
+[confirmedAverage, confirmedMomentum, confirmedDrawdown, confirmedDistance, status, regime, lastClose, lastChange, changePrice] = request.security(syminfo.tickerid, "1W", closedWeek(), lookahead = barmerge.lookahead_off)
 setup = na(status) ? "Waiting for history" : status == 2 ? "Positive" : status == -2 ? "Weak" : status == 1 ? "One positive week" : status == -1 ? "One weak week" : "Mixed"
 chartSymbol = ticker.standard(syminfo.tickerid)
 isFund = syminfo.type == "fund"
 isStock = syminfo.type == "stock" or syminfo.type == "dr"
 
-// Compare the same closed prior week. Matching currencies prevent comparing unlike local-currency returns.
+// Compare the same closed week. Matching currencies prevent comparing unlike local-currency returns.
 [benchRecent, benchPrior, benchWeek, benchBaseWeek, benchCurrency] = request.security(benchmark, "1W",
-    benchmarkWeeks(), lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
-[_, _, symbolWeek, symbolBaseWeek, _] = request.security(syminfo.tickerid, "1W", benchmarkWeeks(), lookahead = barmerge.lookahead_on)
+    benchmarkWeeks(), lookahead = barmerge.lookahead_off, ignore_invalid_symbol = true)
+[_, _, symbolWeek, symbolBaseWeek, _] = request.security(syminfo.tickerid, "1W", benchmarkWeeks(), lookahead = barmerge.lookahead_off)
 // A date tolerance allows differing exchange time zones and holidays within the same weekly period.
 sameWeeks = math.abs(symbolWeek - benchWeek) < 3 * 86400000 and math.abs(symbolBaseWeek - benchBaseWeek) < 3 * 86400000
 comparable = showBenchmark and sameWeeks and benchCurrency == syminfo.currency and benchRecent > 0 and benchPrior > 0
-relative = comparable ? weekMomentum - 100 * (benchRecent / benchPrior - 1) : na
+relative = comparable ? confirmedMomentum - 100 * (benchRecent / benchPrior - 1) : na
 
 plot(validChart ? confirmedAverage : na, "40-week SMA", #6366f1, 2)
 bgcolor(validChart and shade ? (regime == 1 ? color.new(#089981, 92) : regime == -1 ? color.new(#d97706, 91) : na) : na)
@@ -89,11 +78,11 @@ if barstate.islast and showPanel
     context = isFund ? "ETF · Review allocation" : isStock ? "Stock · Review thesis" : "Investment view"
     cell(0, context, validChart ? setup : "Use standard candles at 1W or shorter", tint)
     if validChart
-        cell(1, "Last confirmed regime", regime == 1 ? "Positive" : regime == -1 ? "Weak" : "Pending", tint)
+        cell(1, "Last confirmed regime", regime == 1 ? "Positive" : regime == -1 ? "Weak" : "Mixed", tint)
         cell(2, "40W average / distance", price(confirmedAverage) + " / " + pct(confirmedDistance))
         cell(3, "52W price return", pct(confirmedMomentum))
         cell(4, "Below 52W high", pct(confirmedDrawdown))
-        cell(5, "Vs " + benchmark + " · prior week", not showBenchmark ? "Off" : na(relative) ? "Unavailable / currency mismatch" : str.tostring(relative, "#.##") + " pp")
+        cell(5, "Vs " + benchmark + " · last closed week", not showBenchmark ? "Off" : na(relative) ? "Unavailable / currency mismatch" : str.tostring(relative, "#.##") + " pp")
         cell(6, "Last change (Israel)", stamp(lastChange))
         cell(7, "Price at change", price(changePrice))
         cell(8, "Latest close (Israel)", stamp(lastClose))

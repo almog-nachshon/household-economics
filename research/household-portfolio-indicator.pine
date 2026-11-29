@@ -1,5 +1,5 @@
 //@version=6
-indicator("Household Portfolio Signals v1.4", overlay = true, max_boxes_count = 500)
+indicator("Household Portfolio Signals v1.5", overlay = true, max_boxes_count = 500)
 // Built from the technical and investment indicators by scripts/build-tradingview-indicator.mjs.
 
 trendBackgroundMode = input.string("Chart trend", "Trend background", options = ["Chart trend", "Weekly trend", "Off"], group = "Background")
@@ -39,11 +39,13 @@ change = ta.change(close)
 gain = ta.sma(math.max(0, change), 14)
 loss = ta.sma(math.max(0, -change), 14)
 rsi14 = gain + loss > 0 ? 100 * gain / (gain + loss) : na
+// The last closed week's trend (an open week returns the week before), each week arriving on the candle that closes it.
 weeklyTrend() =>
     fast = ta.sma(close, 10)
     slow = ta.sma(close, 40)
-    na(slow[1]) ? ui("Waiting for history", "ממתין למספיק נתונים") : close[1] > fast[1] and fast[1] > slow[1] ? ui("Up", "עולה") : close[1] < fast[1] and fast[1] < slow[1] ? ui("Down", "יורדת") : ui("Mixed", "מעורבת")
-weekTrend = request.security(syminfo.tickerid, "1W", weeklyTrend(), lookahead = barmerge.lookahead_on)
+    t = na(slow) ? ui("Waiting for history", "ממתין למספיק נתונים") : close > fast and fast > slow ? ui("Up", "עולה") : close < fast and fast < slow ? ui("Down", "יורדת") : ui("Mixed", "מעורבת")
+    barstate.isconfirmed ? t : t[1]
+weekTrend = request.security(syminfo.tickerid, "1W", weeklyTrend(), lookahead = barmerge.lookahead_off)
 up = close > ma50 and ma50 > ma200
 down = close < ma50 and ma50 < ma200
 longTrigger = not na(ma200[1]) and up and close > upper and volumeConfirmed and (close[1] <= upper or not up[1] or not volumeConfirmed[1])
@@ -146,7 +148,7 @@ technicalCell(int row, string key, string val) =>
 if barstate.islast and showTechnicalPanel
     technicalCell(0, ui("Setup · ", "מצב טכני · ") + timeframe.period, validChart ? (longSetup ? ui("LONG watch", "פריצה למעקב") : ui("Waiting", "ממתין")) : ui("Use standard candles at 1W or shorter", "בחר נרות רגילים, שבוע ומטה"))
     if validChart
-        technicalCell(1, ui("Chart / prior week", "מגמת הגרף / השבוע הקודם"), lastTrend + " / " + weekTrend)
+        technicalCell(1, ui("Chart / last closed week", "מגמת הגרף / השבוע הסגור"), lastTrend + " / " + weekTrend)
         technicalCell(2, ui("Last signal", "איתות אחרון"), lastEvent)
         technicalCell(3, ui("Close (Israel time)", "סגירה · שעון ישראל"), na(lastEventTime) ? "—" : str.format_time(lastEventTime, "dd/MM/yyyy HH:mm", "Asia/Jerusalem"))
         technicalCell(4, ui("Signal price", "מחיר האיתות"), price(lastEventPrice))
@@ -231,62 +233,51 @@ weeklyMetrics() =>
     peak = ta.highest(high, 52)
     belowPeak = peak > 0 ? 100 * (close / peak - 1) : na
     enoughHistory = not na(sma40) and not na(yearReturn)
+    // Positive: above the 40-week average and up over the year. Weak: below the 40-week average (the long trend
+    // broke), whatever the year did. A stock 20% under its average is not "positive" because it rose a year ago.
     up = enoughHistory and close > sma40 and yearReturn > 0
-    down = enoughHistory and close < sma40 and yearReturn < 0
+    down = enoughHistory and close < sma40
     [sma40, yearReturn, belowPeak, enoughHistory, up, down]
 
+// The regime follows the last two closed weeks: two positive = Positive, two weak = Weak, anything else = Mixed.
 weeklyState() =>
     [sma40, yearReturn, belowPeak, enoughHistory, up, down] = weeklyMetrics()
-    var int state = 0
     var int changedAt = na
     var float changedPrice = na
     status = not enoughHistory ? na : up ? (up[1] ? 2 : 1) : down ? (down[1] ? -2 : -1) : 0
-    event = status == 2 and state != 1 ? 1 : status == -2 and state != -1 ? -1 : 0
-    if event != 0
-        state := event
+    regime = na(status) ? 0 : status == 2 ? 1 : status == -2 ? -1 : 0
+    if regime != nz(regime[1])
         changedAt := time_close
         changedPrice := close
     distance = enoughHistory ? 100 * (close / sma40 - 1) : na
-    [sma40, yearReturn, belowPeak, distance, status, state, event, time_close, changedAt, changedPrice]
+    [sma40, yearReturn, belowPeak, distance, status, regime, time_close, changedAt, changedPrice]
 
-priorWeeklyState() =>
-    [sma40, yearReturn, belowPeak, distance, status, state, event, closedAt, changedAt, changedPrice] = weeklyState()
-    [sma40[1], yearReturn[1], belowPeak[1], distance[1], status[1], state[1], event[1], closedAt[1], changedAt[1], changedPrice[1]]
+// Only closed weeks: on a live (still open) week this returns the week before; once the week closes, that week.
+// With lookahead off a lower-interval chart gets each week on the candle that closes it, so nothing repaints and
+// nothing is a week late.
+closedWeek() =>
+    [sma40, yearReturn, belowPeak, distance, status, regime, closedAt, changedAt, changedPrice] = weeklyState()
+    done = barstate.isconfirmed
+    [done ? sma40 : sma40[1], done ? yearReturn : yearReturn[1], done ? belowPeak : belowPeak[1], done ? distance : distance[1], done ? status : status[1], done ? regime : regime[1], done ? closedAt : closedAt[1], done ? changedAt : changedAt[1], done ? changedPrice : changedPrice[1]]
 
 benchmarkWeeks() =>
-    [close[1], close[53], time[1], time[53], syminfo.currency]
+    done = barstate.isconfirmed
+    [done ? close : close[1], done ? close[52] : close[53], done ? time : time[1], done ? time[52] : time[53], syminfo.currency]
 
-weeklyChart = timeframe.isweekly and timeframe.multiplier == 1
-[localAverage, localMomentum, localDrawdown, localDistance, localStatus, localRegime, localEvent, localClose, localChange, localChangePrice] = weeklyState()
-[weekAverage, weekMomentum, weekDrawdown, weekDistance, weekStatus, weekRegime, weekEvent, weekClose, weekChange, weekChangePrice] = request.security(syminfo.tickerid, "1W", priorWeeklyState(), lookahead = barmerge.lookahead_on)
-nativeClose = weeklyChart and barstate.isconfirmed
-confirmedAverage = nativeClose ? localAverage : weekAverage
-confirmedMomentum = nativeClose ? localMomentum : weekMomentum
-confirmedDrawdown = nativeClose ? localDrawdown : weekDrawdown
-confirmedDistance = nativeClose ? localDistance : weekDistance
-status = nativeClose ? localStatus : weekStatus
-regime = nativeClose ? localRegime : weekRegime
-lastClose = nativeClose ? localClose : weekClose
-lastChange = nativeClose ? localChange : weekChange
-changePrice = nativeClose ? localChangePrice : weekChangePrice
-// On lower chart intervals mark only the first closed candle carrying the newly confirmed week.
-newWeekData = not na(weekClose[1]) and weekClose != weekClose[1]
-event = nativeClose ? localEvent : newWeekData and not weeklyChart ? weekEvent : 0
-addReview = validChart and barstate.isconfirmed and event == 1
-riskReview = validChart and barstate.isconfirmed and event == -1
+[confirmedAverage, confirmedMomentum, confirmedDrawdown, confirmedDistance, status, regime, lastClose, lastChange, changePrice] = request.security(syminfo.tickerid, "1W", closedWeek(), lookahead = barmerge.lookahead_off)
 setup = na(status) ? ui("Waiting for history", "ממתין למספיק נתונים") : status == 2 ? ui("Positive", "חיובית") : status == -2 ? ui("Weak", "חלשה") : status == 1 ? ui("One positive week", "שבוע חיובי אחד") : status == -1 ? ui("One weak week", "שבוע חלש אחד") : ui("Mixed", "מעורבת")
 chartSymbol = ticker.standard(syminfo.tickerid)
 isFund = syminfo.type == "fund"
 isStock = syminfo.type == "stock" or syminfo.type == "dr"
 
-// Compare the same closed prior week. Matching currencies prevent comparing unlike local-currency returns.
+// Compare the same closed week. Matching currencies prevent comparing unlike local-currency returns.
 [benchRecent, benchPrior, benchWeek, benchBaseWeek, benchCurrency] = request.security(benchmark, "1W",
-    benchmarkWeeks(), lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
-[_, _, symbolWeek, symbolBaseWeek, _] = request.security(syminfo.tickerid, "1W", benchmarkWeeks(), lookahead = barmerge.lookahead_on)
+    benchmarkWeeks(), lookahead = barmerge.lookahead_off, ignore_invalid_symbol = true)
+[_, _, symbolWeek, symbolBaseWeek, _] = request.security(syminfo.tickerid, "1W", benchmarkWeeks(), lookahead = barmerge.lookahead_off)
 // A date tolerance allows differing exchange time zones and holidays within the same weekly period.
 sameWeeks = math.abs(symbolWeek - benchWeek) < 3 * 86400000 and math.abs(symbolBaseWeek - benchBaseWeek) < 3 * 86400000
 comparable = showBenchmark and sameWeeks and benchCurrency == syminfo.currency and benchRecent > 0 and benchPrior > 0
-relative = comparable ? weekMomentum - 100 * (benchRecent / benchPrior - 1) : na
+relative = comparable ? confirmedMomentum - 100 * (benchRecent / benchPrior - 1) : na
 
 plot(validChart ? confirmedAverage : na, "40-week SMA", #6366f1, 2)
 
@@ -370,11 +361,11 @@ if barstate.islast and showInvestmentPanel
     context = isFund ? ui("ETF · Review allocation", "קרן סל · בדיקת הקצאה") : isStock ? ui("Stock · Review thesis", "מניה · בדיקת התזה") : ui("Investment view", "תמונת השקעה")
     cell(6, context, validChart ? setup : ui("Use standard candles at 1W or shorter", "בחר נרות רגילים, שבוע ומטה"), tint)
     if validChart
-        cell(7, ui("Last confirmed regime", "מגמה שבועית מאושרת"), regime == 1 ? ui("Positive", "חיובית") : regime == -1 ? ui("Weak", "חלשה") : ui("Pending", "טרם נקבעה"), tint)
+        cell(7, ui("Last confirmed regime", "מגמה שבועית מאושרת"), regime == 1 ? ui("Positive", "חיובית") : regime == -1 ? ui("Weak", "חלשה") : ui("Mixed", "מעורבת"), tint)
         cell(8, ui("40W average / distance", "ממוצע 40 שבועות / מרחק"), price(confirmedAverage) + " / " + pct(confirmedDistance))
         cell(9, ui("52W price return", "תשואת מחיר ב־52 שבועות"), pct(confirmedMomentum))
         cell(10, ui("Below 52W high", "מרחק מהשיא השנתי"), pct(confirmedDrawdown))
-        cell(11, ui("Vs ", "מול ") + benchmark + ui(" · prior week", " · שבוע קודם"), not showBenchmark ? ui("Off", "כבוי") : na(relative) ? ui("Unavailable / currency mismatch", "חסר נתון או מטבע שונה") : str.tostring(relative, "#.##") + ui(" pp", " נק׳ אחוז"))
+        cell(11, ui("Vs ", "מול ") + benchmark + ui(" · last closed week", " · שבוע סגור אחרון"), not showBenchmark ? ui("Off", "כבוי") : na(relative) ? ui("Unavailable / currency mismatch", "חסר נתון או מטבע שונה") : str.tostring(relative, "#.##") + ui(" pp", " נק׳ אחוז"))
         cell(12, ui("Last change (Israel)", "שינוי מגמה אחרון · ישראל"), stamp(lastChange))
         cell(13, ui("Price at change", "מחיר בשינוי המגמה"), price(changePrice))
         cell(14, ui("Latest close (Israel)", "סגירת השבוע · ישראל"), stamp(lastClose))
