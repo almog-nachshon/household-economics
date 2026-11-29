@@ -16,6 +16,39 @@ model OpportunityResearch {
   @@index([asOf, importedAt])
 }
 
+// A resumable queue for the server-side public market scan.
+model MarketOpportunity {
+  id                    String    @id
+  symbol                String
+  name                  String
+  exchange              String
+  active                Boolean   @default(true)
+  nextScanAt            DateTime  @default(now())
+  checkedAt             DateTime?
+  marketDate            String?
+  factsCheckedAt        DateTime?
+  facts                 String?
+  analysis              String?
+  longScore             Int?
+  shortScore            Int?
+
+  @@index([active, nextScanAt])
+  @@index([active, longScore])
+  @@index([active, shortScore])
+}
+
+model MarketOpportunityScan {
+  id              Int       @id
+  lease           String?
+  leaseUntil      DateTime?
+  retryAfter      DateTime?
+  financialRetryAfter DateTime?
+  directoryAt     DateTime?
+  lastBatchAt     DateTime?
+  benchmarkDate   String?
+  problem         String?
+}
+
 datasource db {
   provider = "sqlite"
   url      = env("DATABASE_URL")

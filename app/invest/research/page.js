@@ -3,32 +3,104 @@ import { portfolio } from "@/lib/holdings";
 import { db } from "@/lib/db";
 import styles from "@/components/InvestmentSynthesis.module.css";
 import KoyfinResearch from "@/components/KoyfinResearch";
+import PriceChart from "@/components/PriceChart";
+import InvestDisclosure from "@/components/InvestDisclosure";
+import { validateOpportunityReport } from "@/lib/opportunity-report.mjs";
+import { yahooSymbol } from "@/lib/market-opportunity-data.mjs";
+import { STATUS, WEIGHTS } from "@/lib/research";
 
 export const metadata = { title: "מחקר שוק והחלטות בתיק" };
 
 export const dynamic = "force-dynamic";
 
-export default async function InvestmentResearch() {
-  const [folio, claude] = await Promise.all([
+const marketKey = (row) => `${row.exchange}:${row.symbol}`;
+const supported = (row) => /^(XNAS|XNYS|XASE|NASDAQ|NYSE|AMEX)$/i.test(row.exchange);
+const dateLabel = (date) => date.toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" });
+
+function parseResearch(value, fallback) {
+  try {
+    return JSON.parse(value) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function ChatGptResearch({ rows, claudeBySymbol, opportunities }) {
+  return <section className="card" aria-labelledby="chatgpt-research" id="chatgpt">
+    <h2 id="chatgpt-research">מחקר ChatGPT</h2>
+    {opportunities && <p><a href={`/invest/opportunities?run=${opportunities.id}`}>דוח גילוי ההזדמנויות · {dateLabel(opportunities.asOf)}</a> · {opportunities.reportCount} ניירות נחקרו</p>}
+    {rows.length === 0 && <p className="label">תוצאות סקירת התיק יופיעו כאן לאחר שמירת המחקר הראשון.</p>}
+    {rows.map((row) => {
+      const claude = claudeBySymbol[row.symbol];
+      const reasons = parseResearch(row.reasons, []);
+      const notes = parseResearch(row.components, {});
+      const sources = parseResearch(row.sources, []);
+      return <details className={styles.reason} key={row.symbol}>
+        <summary><bdi>{row.symbol}</bdi> · {STATUS[row.verdict]?.[1]} · <bdi>{row.score.toFixed(2)}</bdi> · {dateLabel(row.asOf)}</summary>
+        {claude && <p className="label">Claude · {STATUS[claude.verdict]?.[1]} · <bdi>{claude.score.toFixed(2)}</bdi> · {dateLabel(claude.asOf)}</p>}
+        <p>{row.summary}</p>
+        {reasons.length > 0 && <ul>{reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
+        <dl>{WEIGHTS.map(([key, name]) => notes[key]?.note_he && <div key={key}>
+          <dt>{name} · <bdi>{notes[key].score}</bdi></dt>
+          <dd>{notes[key].note_he}</dd>
+        </div>)}</dl>
+        {sources.length > 0 && <ul>{sources.map((source, index) => <li key={index}>
+          {/^https?:\/\//i.test(source.url) ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
+          {source.date && <> · <bdi>{source.date}</bdi></>}{source.note_he && <> · {source.note_he}</>}
+        </li>)}</ul>}
+      </details>;
+    })}
+  </section>;
+}
+
+export default async function InvestmentResearch({ searchParams }) {
+  const [folio, claude, chatgpt, chatgptOpportunities, saved] = await Promise.all([
     portfolio(),
     db.research.findMany({ select: { symbol: true, verdict: true, score: true, asOf: true } }),
+    db.researchGpt.findMany({ orderBy: [{ asOf: "desc" }, { symbol: "asc" }] }),
+    db.opportunityResearch.findFirst({
+      where: { payload: { contains: '"researchProvider":"ChatGPT"' } },
+      orderBy: [{ asOf: "desc" }, { importedAt: "desc" }],
+      select: { id: true, asOf: true, reportCount: true },
+    }),
+    db.opportunityReport.findFirst({ orderBy: [{ researchDate: "desc" }, { createdAt: "desc" }], select: { payload: true } }),
   ]);
+  const claudeBySymbol = Object.fromEntries(claude.map((row) => [row.symbol, row]));
+  const parsed = saved && JSON.parse(saved.payload);
+  const latest = validateOpportunityReport(parsed).ok ? parsed : null;
+  const selected = latest?.candidates.find((row) => supported(row) && marketKey(row) === searchParams?.chart);
   return (
     <div className={styles.researchPage}>
       <header className={styles.researchHero}>
         <a className={styles.back} href="/invest">חזרה להשקעות ←</a>
         <a className={styles.back} href="/invest/opportunities">גילוי הזדמנויות מרחבי השוק</a>
-        <p className={styles.kicker}>סקירת 11.11.2026</p>
-        <h1>החלטות בתיק ההשקעות</h1>
-        <div className={styles.overview}>
-          <div><h2>לקנות בכסף חדש</h2><p><bdi>VWRA.L</bdi> כל עוד קרנות הסל מתחת ליעד של 55%.</p></div>
-          <div><h2>להחזיק ולהמתין</h2><p><bdi>RTX</bdi> בגלל משקלה בתיק. <bdi>NVDA</bdi> עד לדוח ב־17.11.</p></div>
-          <div><h2>מכירה</h2><p>בסקירה לא נמצאה החזקה שמצריכה מכירה מיידית.</p></div>
-        </div>
+        <h1>מחקר וגרפים</h1>
+        {latest && <p className={styles.kicker}>מחקר אחרון · <bdi>{latest.researchDate}</bdi></p>}
       </header>
-      <KoyfinResearch />
-      <InvestmentComparison folio={folio} claudeBySymbol={Object.fromEntries(claude.map((row) => [row.symbol, row]))} />
-      <InvestmentAllocation folio={folio} />
+      <ChatGptResearch rows={chatgpt} claudeBySymbol={claudeBySymbol} opportunities={chatgptOpportunities} />
+      {latest && <section className="card" aria-labelledby="new-research">
+        <h2 id="new-research">רעיונות מהמחקר האחרון</h2>
+        <div className={styles.overview}>
+          {latest.candidates.slice(0, 6).map((row) => <div key={`${row.exchange}:${row.symbol}`}>
+            <h3><bdi>{row.symbol}</bdi></h3>
+            <p>{row.thesis}</p>
+            {supported(row) && <a href={`/invest/research?chart=${encodeURIComponent(marketKey(row))}#research-chart`}>גרף ואיתותים</a>}
+          </div>)}
+        </div>
+        <p><a href="/invest/opportunities/legacy">לכל המחקרים והמקורות</a></p>
+      </section>}
+      {selected && <section id="research-chart" className="card">
+        <h2>גרף <bdi>{selected.symbol}</bdi></h2>
+        <PriceChart key={marketKey(selected)} symbol={yahooSymbol(selected.symbol)} />
+        <div>{selected.sources.map((source) => <p className="label" key={source.url}>
+          <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a> · <bdi>{source.asOf}</bdi>
+        </p>)}</div>
+      </section>}
+      <InvestDisclosure className="card" title="סקירת תיק מ־11 בנובמבר 2026">
+        <KoyfinResearch />
+        <InvestmentComparison folio={folio} claudeBySymbol={claudeBySymbol} />
+        <InvestmentAllocation folio={folio} />
+      </InvestDisclosure>
     </div>
   );
 }

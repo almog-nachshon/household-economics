@@ -10,7 +10,7 @@ export default function PortfolioOverview({ folio, money, heavy }) {
   return (
     <section className={styles.panel} aria-labelledby="portfolio-overview">
       <div className={styles.heading}>
-        <div><span className={styles.eyebrow}>תמונת מצב אישית</span><h2 id="portfolio-overview">מה חשוב בתיק שלך</h2></div>
+        <h2 id="portfolio-overview">התיק במבט מהיר</h2>
         <span className={styles.source}>{folio.broker ? `דוח IBKR · ${asOf}` : "ממתין לדוח IBKR"}</span>
       </div>
       {(!complete || stale || folio.error) && <p className={styles.notice} role="status">{!folio.broker ? "אין עדיין דוח ברוקר שמור. הנתונים הידניים אינם אימות של החשבון באינטראקטיב." : !complete ? "חסרים שערי מטבע; שווי החשבון והמשקלים אינם מלאים." : folio.error ? "הסנכרון האחרון נכשל. מוצגים הנתונים מהדוח השמור." : "הדוח בן יותר מארבעה ימים. כדאי לסנכרן לפני קבלת החלטה."}</p>}
@@ -20,12 +20,15 @@ export default function PortfolioOverview({ folio, money, heavy }) {
         <div><span>רווח / הפסד פתוח</span><strong>{complete ? money(folio.profit) : "—"}</strong><small>ללא רווח ממומש ודיבידנדים</small></div>
         <div><span>שלוש ההחזקות הגדולות</span><strong>{share(top.reduce((sum, row) => sum + row.value, 0))}</strong><small>משקל ישיר, ללא פירוק קרנות</small></div>
       </div>
-      {complete && <p className="label">שווי לפי מחירי הברוקר: <bdi>{money(folio.brokerValue ?? folio.value)}</bdi> · הפרש שערוך: <bdi>{money(folio.value - (folio.brokerValue ?? folio.value))}</bdi>. כמויות, עלות ומזומן: IBKR. מחירי שוק: Finnhub / Yahoo Finance, לפי המחיר המתאים העדכני ביותר; עשויים להיות מושהים. המרת מטבע לפי שערי דוח הברוקר כשזמינים; אין כאן רווח מט״ח היסטורי. <a href="/settings#market-connection-title">מצב חיבור ה־API</a></p>}
-      <div className={styles.focus}>
-        <div><h3>מוקד הבדיקה</h3><p>{!complete ? "סנכרון ואימות נתוני החשבון קודמים לניתוח ההקצאה." : heavy.length ? `${heavy.map((row) => row.symbol).join(" · ")} חוצות את סף הריכוזיות שהוגדר במערכת. החשיפה כוללת אומדן דרך קרנות; יש לבדוק את עדכניות ההרכבים.` : "בדוק את חלוקת ההשקעות מול מטרת הכסף והסיכון המתאים לך. היעדים במערכת הם הנחות עבודה שדורשות אישור שלך."}</p><a href="#picture">לבדיקת החשיפות ←</a></div>
-        <div><h3>מתי צריך את הכסף?</h3><p>כסף שמיועד לבית ב־2030 צריך להיבחן בנפרד מהשקעה לטווח ארוך. עדיין חסר שיוך ברור של הסכום הדרוש לבית מתוך החשבון הזה.</p><a href="/">ליעד הבית ←</a></div>
-      </div>
-      <details className={styles.method}><summary>איך לקרוא את המספרים</summary><p>השווי המשולב הוא כמות מהברוקר כפול מחיר השוק האחרון שעבר בדיקת סימול, מטבע, חוזה וזמן. כשאין מחיר מתאים נשאר שווי הברוקר. זהו אומדן ולא שווי מימוש: אין הכללה של מרווח קנייה ומכירה או מסחר מוקדם ומאוחר. הרווח הפתוח אינו תשואת החשבון לאורך זמן; למדידת ביצועים נדרשים גם תזרימים, דיבידנדים ועמלות. חפיפה בין קרנות אינה לבדה סיבה למכירה.</p><a href="https://www.investor.gov/introduction-investing/getting-started/asset-allocation" target="_blank" rel="noreferrer">מקור: התאמת הקצאה למטרה ולאופק ההשקעה · Investor.gov</a></details>
+      {complete && heavy.length > 0 && <p className={styles.notice}>
+        <bdi>{heavy.map((row) => row.symbol).join(" · ")}</bdi> מעל סף הריכוזיות שהוגדר. <a href="#folio">פירוט החשיפה</a>
+      </p>}
+      <details className={styles.method}>
+        <summary>מקורות השערוך והחישוב</summary>
+        {complete && <p>שווי לפי מחירי הברוקר <bdi>{money(folio.brokerValue ?? folio.value)}</bdi> · הפרש שערוך <bdi>{money(folio.value - (folio.brokerValue ?? folio.value))}</bdi>.</p>}
+        <p>כמויות, עלות ומזומן מגיעים מ־IBKR. השערוך משתמש במחיר האחרון הזמין מ־Finnhub או Yahoo Finance אחרי בדיקת סימול, מטבע, חוזה וזמן. כשאין מחיר מתאים מוצג מחיר הברוקר. הרווח הפתוח מבוסס על שווי ההחזקות פחות עלותן.</p>
+        <a href="/settings#market-connection-title">מצב חיבור נתוני השוק</a>
+      </details>
     </section>
   );
 }

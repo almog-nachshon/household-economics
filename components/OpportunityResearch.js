@@ -1,9 +1,14 @@
 import { ibkrQuoteUrl } from "@/lib/ibkr";
+import PriceChart from "@/components/PriceChart";
+import { yahooSymbol } from "@/lib/market-opportunity-data.mjs";
 import styles from "./OpportunityResearch.module.css";
 
 export const STRATEGY_LABELS = {
   momentum: "מומנטום ופריצות", acceleration: "האצה בהכנסות וברווחים", value: "חברות איכות בתמחור חסר",
   emerging: "הזדמנויות צמיחה מתפתחות", turnaround: "שיפור עסקי והיפוך מגמה",
+};
+export const SHORT_SETUP_LABELS = {
+  breakdown: "שבירה טכנית", deterioration: "הידרדרות עסקית", overvaluation: "תמחור יתר", downsideCatalyst: "אירוע שעשוי להוביל לירידה",
 };
 const TECH = {
   close: "מחיר סגירה", dailyTrend: "מגמה יומית", weeklyTrend: "מגמה שבועית",
@@ -124,12 +129,33 @@ function ScenarioValue({ value, currency }) {
   return <><bdi>{money(value.fairValue, currency)}</bdi> · {value.horizonMonths} חודשים<div>{value.assumptions}</div></>;
 }
 
-export function OpportunityReport({ report, sources, fit, portfolio, budget }) {
+export function OpportunityReport({ report, sources, fit, portfolio, budget, short = false }) {
   const { candidate, opportunity } = report;
+  const [exchange, ticker] = report.listing.split(":");
+  const chartSymbol = ["XNAS", "XNYS", "XASE", "ARCX", "BATS", "IEXG"].includes(exchange) ? yahooSymbol(ticker) : null;
   return <section className="card" id="report">
     <h2><bdi>{report.listing}</bdi> · {candidate.name}</h2>
     <p className="label">{[candidate.sector, candidate.industry, candidate.currency].filter(Boolean).join(" · ")} · ביטחון {CONFIDENCE[report.confidence]} · {report.confidenceNote}</p>
     <p>ציון הזדמנות <Score value={opportunity.score} /> · טכני <Score value={opportunity.technical.score} /> ({opportunity.technical.coverage}% כיסוי) · פונדמנטלי <Score value={opportunity.fundamental.score} /> ({opportunity.fundamental.coverage}% כיסוי)</p>
+    {chartSymbol && <div className={styles.thesis}>
+      <h3>גרף עדכני עם איתותים</h3>
+      <p className="label">נתוני הגרף מתעדכנים לפי מקור המחירים ועשויים לכלול מסחר מאוחר מתאריך המחקר.</p>
+      <PriceChart key={chartSymbol} symbol={chartSymbol} />
+    </div>}
+    {short && <div className={styles.thesis}>
+      <h3>תזת ירידה · {SHORT_SETUP_LABELS[report.shortThesis.value.setup]}</h3>
+      <Observation item={report.shortThesis} sources={sources}>
+        <p>{report.shortThesis.value.thesis}</p>
+        <dl className={styles.metrics}>
+          <div><dt>גורם שעשוי להניע ירידה</dt><dd>{report.shortThesis.value.catalyst}</dd></div>
+          <div><dt>תרחיש מחיר ואופק</dt><dd><bdi>{money(report.shortThesis.value.target, candidate.currency)}</bdi> · {report.shortThesis.value.horizonMonths} חודשים</dd></div>
+          <div><dt>סיכונים</dt><dd>{report.shortThesis.value.risks}</dd></div>
+          <div><dt>מתי התזה מתבטלת</dt><dd>{report.shortThesis.value.invalidation}</dd></div>
+        </dl>
+      </Observation>
+    </div>}
+    <details>
+    <summary>תזה עסקית, תרחישי שווי ומגבלות נתונים</summary>
     <div className={styles.split}>
       <Rationale title="סיבות להשקיע" items={report.reasonsFor} sources={sources} />
       <Rationale title="סיבות להימנע" items={report.reasonsAgainst} sources={sources} />
@@ -143,27 +169,33 @@ export function OpportunityReport({ report, sources, fit, portfolio, budget }) {
     <h3>תרחישי שווי</h3>
     <Metrics fields={SCENARIOS} values={report.scenarios} sources={sources}
       render={(_, value) => <ScenarioValue value={value} currency={candidate.currency} />} />
-    <details open>
+    </details>
+    <details>
       <summary>ניתוח טכני</summary>
       <Metrics fields={TECH} values={report.technical} sources={sources} render={(key, value) => measure(key, value, candidate)} />
       <Assessment assessments={report.technicalAssessment} labels={TECH} />
     </details>
-    <details open>
+    <details>
       <summary>ניתוח פונדמנטלי</summary>
       <Metrics fields={FUND} values={report.fundamental} sources={sources} render={(key, value) => measure(key, value, candidate)} />
       <Assessment assessments={report.fundamentalAssessment} labels={FUND} />
     </details>
-    <PortfolioSuitability fit={fit} portfolio={portfolio} budget={budget} report={report} sources={sources} />
+    {!short && <details><summary>בדיקת התאמה לתיק</summary>
+      <PortfolioSuitability fit={fit} portfolio={portfolio} budget={budget} report={report} sources={sources} />
+    </details>}
   </section>;
 }
 
-export function OpportunityComparison({ rows, fits, sources }) {
+export function OpportunityComparison({ rows, fits, sources, short = false }) {
   const metrics = [
     ["ציון הזדמנות", (row) => <Score value={row.opportunity.score} />],
-    ["ציון התאמה לתיק", (row) => <Score value={fits.get(row.listing).score} />],
+    ...(!short ? [["ציון התאמה לתיק", (row) => <Score value={fits.get(row.listing).score} />]] : [
+      ["יעד ירידה במחקר", (row) => <bdi>{money(row.shortThesis.value.target, row.candidate.currency)}</bdi>],
+    ]),
     ["ציון טכני / פונדמנטלי", (row) => `${format(row.opportunity.technical.score)} / ${format(row.opportunity.fundamental.score)}`],
     ["ביטחון בנתונים", (row) => CONFIDENCE[row.confidence]],
-    ["אסטרטגיות", (row) => Object.keys(row.strategies).map((key) => STRATEGY_LABELS[key]).join(" · ")],
+    [short ? "תבנית שורט" : "אסטרטגיות", (row) => short ? SHORT_SETUP_LABELS[row.shortThesis.value.setup]
+      : Object.keys(row.strategies).map((key) => STRATEGY_LABELS[key]).join(" · ")],
     ...["close", "weeklyTrend", "relativeStrengthSp500Pct", "annualizedVolatilityPct", "maxDrawdownPct"].map((key) =>
       [TECH[key], (row) => measure(key, row.technical[key]?.value, row.candidate)]),
     ...["revenueGrowthPct", "epsGrowthPct", "forwardPE", "forwardEvEbitda"].map((key) =>
@@ -171,8 +203,10 @@ export function OpportunityComparison({ rows, fits, sources }) {
     ...Object.entries(SCENARIOS).map(([key, label]) => [`תרחיש ${label}`, (row) => <Observation item={row.scenarios[key]} sources={sources}>
       {row.scenarios[key] && <ScenarioValue value={row.scenarios[key].value} currency={row.candidate.currency} />}
     </Observation>]),
-    ["משקל ענפי לאחר קנייה", (row) => pct(fits.get(row.listing).sectorPct)],
-    ["משקל מטבע מסחר לאחר קנייה", (row) => pct(fits.get(row.listing).currencyPct)],
+    ...(!short ? [
+      ["משקל ענפי לאחר קנייה", (row) => pct(fits.get(row.listing).sectorPct)],
+      ["משקל מטבע מסחר לאחר קנייה", (row) => pct(fits.get(row.listing).currencyPct)],
+    ] : []),
   ];
   return <div className={styles.scroll}>
     <table className="compact">

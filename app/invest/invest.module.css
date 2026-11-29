@@ -1,0 +1,25 @@
+.dashboard { display: grid; gap: 10px; }
+
+.hero, .group {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.hero {
+  padding: clamp(16px, 3vw, 28px);
+  border-block-start: 3px solid var(--accent);
+}
+
+.title, .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.title { justify-content: space-between; }
+.title h1 { margin: 0; }
+.title + .tools { margin-top: 12px; }
+.tools :global(.button) { margin: 0; width: auto; }
+.jump { padding: 6px 0; color: var(--text); text-underline-offset: 4px; }
+
+.group { min-width: 0; padding: 12px 16px; scroll-margin-top: 72px; }
+.group > summary { cursor: pointer; font-weight: 700; }
+.group[open] > summary { margin-block-end: 12px; }
+.group > summary::marker { color: var(--accent); }
+.group > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }

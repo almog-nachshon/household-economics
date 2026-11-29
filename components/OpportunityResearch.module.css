@@ -3,9 +3,28 @@
   gap: 14px;
 }
 
+.hero {
+  padding: clamp(20px, 4vw, 38px);
+  border: 1px solid var(--line);
+  border-block-start: 3px solid var(--accent);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.hero h1 { margin: 8px 0; }
+.timestamp { margin: 0; color: var(--muted); }
+.directions { display: grid; grid-template-columns: repeat(2, minmax(0, 13rem)); gap: 8px; margin-top: 16px; }
+.directions a { display: grid; gap: 2px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; color: var(--text); text-decoration: none; }
+.directions a[aria-current] { background: var(--accent-soft); border-color: var(--accent); }
+.directions bdi { font-weight: 800; }
+.directions span { color: var(--muted); font-size: .88rem; }
+.restriction { margin: 12px 0 0; color: var(--muted); }
+.restriction a { margin-inline-start: 4px; }
+
 .page :global(.card) {
   margin: 0;
   min-width: 0;
+  scroll-margin-top: 72px;
 }
 
 .actions {
@@ -35,21 +54,27 @@
   gap: 12px 20px;
 }
 
-.stats {
+.ideas {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
 }
 
-.stats > div, .metrics > div {
+.idea, .thesis {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.thesis { margin-block: 12px; }
+.ideaHead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ideaHead h3 { margin: 0; }
+.idea p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; margin-block: 8px; }
+
+.metrics > div {
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
-}
-
-.stats b {
-  display: block;
-  font-size: 1.35rem;
 }
 
 .scroll {
@@ -90,6 +115,9 @@
   cursor: pointer;
   font-weight: 700;
 }
+
+.page :global(.card) > summary { padding-block: 2px; }
+.page :global(.card) > details { margin-block: 8px; border-block-start: 1px solid var(--line); padding-top: 8px; }
 
 .score {
   font-weight: 700;

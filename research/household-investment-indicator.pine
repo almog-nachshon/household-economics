@@ -1,0 +1,159 @@
+//@version=6
+indicator("Household Investment Compass v2.1", overlay = true)
+
+// The investment rules use weekly bars, including on intraday and daily charts.
+benchmark = input.symbol("AMEX:SPY", "Benchmark")
+showBenchmark = input.bool(true, "Show relative strength")
+showPanel = input.bool(true, "Show investment summary")
+shade = input.bool(false, "Shade the last confirmed regime")
+showPortfolio = input.bool(true, "Show portfolio holdings", group = "My portfolio")
+fund1 = input.symbol("LSE:VWRA", "Global ETF", group = "My portfolio")
+fund2 = input.symbol("LSE:VUAA", "S&P 500 ETF", group = "My portfolio")
+stock1 = input.symbol("NYSE:RTX", "Stock 1", group = "My portfolio")
+stock2 = input.symbol("NASDAQ:NVDA", "Stock 2", group = "My portfolio")
+stock3 = input.symbol("NYSE:TSM", "Stock 3", group = "My portfolio")
+stock4 = input.symbol("NASDAQ:PLTR", "Stock 4", group = "My portfolio")
+stock5 = input.symbol("NYSE:ANET", "Stock 5", group = "My portfolio")
+
+weeklyMetrics() =>
+    sma40 = ta.sma(close, 40)
+    yearReturn = close[52] > 0 ? 100 * (close / close[52] - 1) : na
+    peak = ta.highest(high, 52)
+    belowPeak = peak > 0 ? 100 * (close / peak - 1) : na
+    enoughHistory = not na(sma40) and not na(yearReturn)
+    up = enoughHistory and close > sma40 and yearReturn > 0
+    down = enoughHistory and close < sma40 and yearReturn < 0
+    [sma40, yearReturn, belowPeak, enoughHistory, up, down]
+
+holdingMetrics() =>
+    [_, yearReturn, belowPeak, enoughHistory, up, down] = weeklyMetrics()
+    status = not enoughHistory ? na : up ? (up[1] ? 2 : 1) : down ? (down[1] ? -2 : -1) : 0
+    [status[1], yearReturn[1], belowPeak[1], time_close[1]]
+
+holding(string symbol) =>
+    // On each symbol use the previous completed week. Carry forward during holidays and show the actual date.
+    request.security(symbol, "1W", holdingMetrics(), lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+
+weeklyState() =>
+    [sma40, yearReturn, belowPeak, enoughHistory, up, down] = weeklyMetrics()
+    var int state = 0
+    var int changedAt = na
+    var float changedPrice = na
+    status = not enoughHistory ? na : up ? (up[1] ? 2 : 1) : down ? (down[1] ? -2 : -1) : 0
+    event = status == 2 and state != 1 ? 1 : status == -2 and state != -1 ? -1 : 0
+    if event != 0
+        state := event
+        changedAt := time_close
+        changedPrice := close
+    distance = enoughHistory ? 100 * (close / sma40 - 1) : na
+    [sma40, yearReturn, belowPeak, distance, status, state, event, time_close, changedAt, changedPrice]
+
+priorWeeklyState() =>
+    [sma40, yearReturn, belowPeak, distance, status, state, event, closedAt, changedAt, changedPrice] = weeklyState()
+    [sma40[1], yearReturn[1], belowPeak[1], distance[1], status[1], state[1], event[1], closedAt[1], changedAt[1], changedPrice[1]]
+
+benchmarkWeeks() =>
+    [close[1], close[53], time[1], time[53], syminfo.currency]
+
+weeklyChart = timeframe.isweekly and timeframe.multiplier == 1
+validChart = chart.is_standard and timeframe.in_seconds() <= timeframe.in_seconds("1W")
+[localAverage, localMomentum, localDrawdown, localDistance, localStatus, localRegime, localEvent, localClose, localChange, localChangePrice] = weeklyState()
+[weekAverage, weekMomentum, weekDrawdown, weekDistance, weekStatus, weekRegime, weekEvent, weekClose, weekChange, weekChangePrice] = request.security(syminfo.tickerid, "1W", priorWeeklyState(), lookahead = barmerge.lookahead_on)
+nativeClose = weeklyChart and barstate.isconfirmed
+confirmedAverage = nativeClose ? localAverage : weekAverage
+confirmedMomentum = nativeClose ? localMomentum : weekMomentum
+confirmedDrawdown = nativeClose ? localDrawdown : weekDrawdown
+confirmedDistance = nativeClose ? localDistance : weekDistance
+status = nativeClose ? localStatus : weekStatus
+regime = nativeClose ? localRegime : weekRegime
+lastClose = nativeClose ? localClose : weekClose
+lastChange = nativeClose ? localChange : weekChange
+changePrice = nativeClose ? localChangePrice : weekChangePrice
+// On lower chart intervals mark only the first closed candle carrying the newly confirmed week.
+newWeekData = not na(weekClose[1]) and weekClose != weekClose[1]
+event = nativeClose ? localEvent : newWeekData and not weeklyChart ? weekEvent : 0
+addReview = validChart and barstate.isconfirmed and event == 1
+riskReview = validChart and barstate.isconfirmed and event == -1
+setup = na(status) ? "Waiting for history" : status == 2 ? "Positive" : status == -2 ? "Weak" : status == 1 ? "One positive week" : status == -1 ? "One weak week" : "Mixed"
+chartSymbol = ticker.standard(syminfo.tickerid)
+isFund = chartSymbol == fund1 or chartSymbol == fund2
+isStock = chartSymbol == stock1 or chartSymbol == stock2 or chartSymbol == stock3 or chartSymbol == stock4 or chartSymbol == stock5
+
+// Compare the same closed prior week. Matching currencies prevent comparing unlike local-currency returns.
+[benchRecent, benchPrior, benchWeek, benchBaseWeek, benchCurrency] = request.security(benchmark, "1W",
+    benchmarkWeeks(), lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+[_, _, symbolWeek, symbolBaseWeek, _] = request.security(syminfo.tickerid, "1W", benchmarkWeeks(), lookahead = barmerge.lookahead_on)
+// A date tolerance allows differing exchange time zones and holidays within the same weekly period.
+sameWeeks = math.abs(symbolWeek - benchWeek) < 3 * 86400000 and math.abs(symbolBaseWeek - benchBaseWeek) < 3 * 86400000
+comparable = showBenchmark and sameWeeks and benchCurrency == syminfo.currency and benchRecent > 0 and benchPrior > 0
+relative = comparable ? weekMomentum - 100 * (benchRecent / benchPrior - 1) : na
+
+plot(validChart ? confirmedAverage : na, "40-week SMA", #6366f1, 2)
+bgcolor(validChart and shade ? (regime == 1 ? color.new(#089981, 92) : regime == -1 ? color.new(#d97706, 91) : na) : na)
+plotshape(addReview, "Review adding", shape.labelup, location.belowbar, #087867, text = "REVIEW ADD", textcolor = color.white, size = size.tiny)
+plotshape(riskReview, "Review risk", shape.labeldown, location.abovebar, #b45309, text = "REVIEW RISK", textcolor = color.white, size = size.tiny)
+
+alertcondition(addReview, "Review adding", "{{ticker}}: two confirmed positive weekly closes. Review investment thesis.")
+alertcondition(riskReview, "Review risk", "{{ticker}}: two confirmed weak weekly closes. Review holding and risk.")
+
+price(float x) => na(x) ? "—" : str.tostring(x, format.mintick)
+pct(float x) => na(x) ? "—" : str.tostring(x, "#.##") + "%"
+stamp(int x) => na(x) ? "—" : str.format_time(x, "dd/MM/yyyy HH:mm", "Asia/Jerusalem")
+
+var table panel = table.new(position.top_right, 2, 9, bgcolor = #172139, border_width = 1, border_color = #35415a)
+cell(int row, string key, string value, color tint = color.white) =>
+    table.cell(panel, 0, row, key, text_color = #b7c3d8, text_halign = text.align_left)
+    table.cell(panel, 1, row, value, text_color = tint, text_halign = text.align_right)
+
+if barstate.islast and showPanel
+    tint = regime == 1 ? #6ee7b7 : regime == -1 ? #fbbf24 : #d1d5db
+    context = isFund ? "ETF · Review allocation" : isStock ? "Stock · Review thesis" : "Investment view"
+    cell(0, context, validChart ? setup : "Use standard candles at 1W or shorter", tint)
+    if validChart
+        cell(1, "Last confirmed regime", regime == 1 ? "Positive" : regime == -1 ? "Weak" : "Pending", tint)
+        cell(2, "40W average / distance", price(confirmedAverage) + " / " + pct(confirmedDistance))
+        cell(3, "52W price return", pct(confirmedMomentum))
+        cell(4, "Below 52W high", pct(confirmedDrawdown))
+        cell(5, "Vs " + benchmark + " · prior week", not showBenchmark ? "Off" : na(relative) ? "Unavailable / currency mismatch" : str.tostring(relative, "#.##") + " pp")
+        cell(6, "Last change (Israel)", stamp(lastChange))
+        cell(7, "Price at change", price(changePrice))
+        cell(8, "Latest close (Israel)", stamp(lastClose))
+
+var table holdings = table.new(position.bottom_right, 5, 8, bgcolor = #172139, border_width = 1, border_color = #35415a)
+
+holdingCell(int col, int row, string value, color tint = color.white) =>
+    table.cell(holdings, col, row, value, text_color = tint, text_size = size.small)
+
+holdingRow(int row, string symbol, string role, int status, float yearReturn, float belowPeak, int closedAt) =>
+    current = chartSymbol == symbol
+    description = na(status) ? "—" : status == 2 ? "Positive ×2" : status == -2 ? "Weak ×2" : status == 1 ? "Positive ×1" : status == -1 ? "Weak ×1" : "Mixed"
+    tint = status > 0 ? #6ee7b7 : status < 0 ? #fbbf24 : #d1d5db
+    colon = str.pos(symbol, ":")
+    name = na(colon) ? symbol : str.substring(symbol, colon + 1)
+    holdingCell(0, row, (current ? "● " : "") + name + " · " + role)
+    holdingCell(1, row, description, tint)
+    holdingCell(2, row, pct(yearReturn))
+    holdingCell(3, row, na(status) ? "—" : pct(belowPeak))
+    holdingCell(4, row, na(closedAt) ? "—" : str.format_time(closedAt, "dd/MM/yy", "Asia/Jerusalem"))
+
+if validChart and showPortfolio
+    [state1, return1, low1, date1] = holding(fund1)
+    [state2, return2, low2, date2] = holding(fund2)
+    [state3, return3, low3, date3] = holding(stock1)
+    [state4, return4, low4, date4] = holding(stock2)
+    [state5, return5, low5, date5] = holding(stock3)
+    [state6, return6, low6, date6] = holding(stock4)
+    [state7, return7, low7, date7] = holding(stock5)
+    if barstate.islast
+        holdingCell(0, 0, "My holdings", #a5b4fc)
+        holdingCell(1, 0, "Prior week", #a5b4fc)
+        holdingCell(2, 0, "52W", #a5b4fc)
+        holdingCell(3, 0, "From high", #a5b4fc)
+        holdingCell(4, 0, "Closed", #a5b4fc)
+        holdingRow(1, fund1, "ETF", state1, return1, low1, date1)
+        holdingRow(2, fund2, "ETF", state2, return2, low2, date2)
+        holdingRow(3, stock1, "Stock", state3, return3, low3, date3)
+        holdingRow(4, stock2, "Stock", state4, return4, low4, date4)
+        holdingRow(5, stock3, "Stock", state5, return5, low5, date5)
+        holdingRow(6, stock4, "Stock", state6, return6, low6, date6)
+        holdingRow(7, stock5, "Stock", state7, return7, low7, date7)

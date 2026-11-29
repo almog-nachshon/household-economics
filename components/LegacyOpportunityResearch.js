@@ -111,7 +111,7 @@ export default function LegacyOpportunityResearch() {
   }
   return <section dir="rtl" style={{ maxWidth: 1100, margin: "2rem auto", padding: "0 1rem" }}>
     <h1>היסטוריית מחקר 1.0</h1>
-    <p><a href="/invest/opportunities">חזרה לגילוי הזדמנויות 4.1</a></p>
+    <p><a href="/invest/opportunities?source=manual">חזרה למחקר ידני 4.1</a></p>
     <div style={{ border: "1px solid #91a5af", borderRadius: 12, padding: 16, marginBottom: 24 }}>
       <h2>ייצוא תיק וייבוא מחקר JSON</h2>
       <p><a href="/api/opportunities/context">⬇ ייצוא תיק מושחר למחקר ב־ChatGPT</a></p>

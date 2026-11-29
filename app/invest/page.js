@@ -12,7 +12,8 @@ import Sources from "@/components/Sources";
 import ExpandRow from "@/components/ExpandRow";
 import Details from "@/components/Details";
 import Screener from "@/components/Screener";
-import SectionTabs from "@/components/SectionTabs";
+import InvestDisclosure from "@/components/InvestDisclosure";
+import styles from "./invest.module.css";
 import PortfolioOverview from "@/components/PortfolioOverview";
 import WeekAhead from "@/components/WeekAhead";
 import StatusTag from "@/components/StatusTag";
@@ -257,16 +258,19 @@ export default async function Invest({ searchParams }) {
     label: new Date(k).toLocaleDateString("he-IL", { timeZone: "UTC", weekday: "short", day: "numeric", month: "numeric" }),
     symbols: reportDays[k].sort((a, b) => b.held - a.held || a.symbol.localeCompare(b.symbol)),
   }));
-  const TABS = [["folio", "התיק"], ["pnl", "רווח / הפסד"], ["cash", "מזומן"], ["next", "המלצות ושינויים"], ["picture", "התמונה כרגע"], ["rank", "דירוג"]];
+  const tickerSymbols = [...new Set(["VOO", "QQQM", ...folio.rows.map((h) => h.symbol)])];
 
   return (
-    <>
-      <div className="page-head">
-        <h1>{folio.broker ? "השקעות" : `השקעות: הפקדה ב-${date(day)}`}</h1>
-        <MarketStatus />
-        <Alerts />
-      </div>
-      <div className="page-actions">
+    <div className={styles.dashboard}>
+      <header className={styles.hero}>
+        <div className={styles.title}>
+          <h1>השקעות</h1>
+          <div className={styles.tools}><MarketStatus /><Alerts /></div>
+        </div>
+        <div className={styles.tools}>
+        <a className="button" href="/invest/opportunities">הזדמנויות LONG ו־SHORT</a>
+        <a className={styles.jump} href="#folio">החזקות</a>
+        <a className={styles.jump} href="#cash">תוכנית השקעה</a>
         {ibkrEnabled() && (
           <form action={syncNow} style={{ maxWidth: "none" }}>
             <SyncButton
@@ -277,53 +281,22 @@ export default async function Invest({ searchParams }) {
             />
           </form>
         )}
-        <a className="button secondary-link" href="/invest/opportunities">גילוי הזדמנויות מרחבי השוק</a>
-      </div>
-      {folio.broker && folio.rows.length > 0 && (
-        <LiveQuotes symbols={[...new Set(["VOO", "QQQM", ...folio.rows.map((h) => h.symbol)])]}>
-          <Ticker symbols={[...new Set(["VOO", "QQQM", ...folio.rows.map((h) => h.symbol)])]} labels={{ VOO: "S&P 500", QQQM: "NASDAQ 100" }} />
-        </LiveQuotes>
-      )}
+        </div>
+      </header>
       {folio.error && <p className="warn">העדכון האחרון מאינטראקטיב נכשל: {folio.error}</p>}
       {searchParams?.error && <p className="warn">הפעולה נכשלה: {searchParams.error}</p>}
       {market.rateError && <p className="warn">לא הצלחתי למשוך שערי מטבע ({market.rateError}).</p>}
 
       <PortfolioOverview folio={folio} money={money} heavy={heavy} />
 
-      {folio.broker && folio.rows.length > 0 && (
-        <details className="card">
-          <summary style={{ cursor: "pointer", fontWeight: 600 }}>פירוט חלוקה והשוואת יעדי המודלים</summary>
-        <ThemeCompare groups={groups} statuses={statuses} why={Object.fromEntries(folio.rows.map((h) => [h.symbol, whyShort(h.symbol)]))} money={money} total={total}
-          summary={<>
-              <div className="hero-row" style={{ marginTop: 4 }}>
-                {folio.broker && <div><div className="label">שווי החשבון</div><div className="value">{both(folio.value)}</div></div>}
-                <div><div className="label">הושקע</div><div className="value">{both(folio.cost)}</div></div>
-                <div><div className="label">שווי היום</div><div className="value">{both(folio.held)}</div></div>
-                <div><div className="label">רווח / הפסד</div><div className={`value ${folio.profit >= 0 ? "pos" : "neg"}`}>{both(folio.profit)}</div></div>
-                <div><div className="label">רווח פתוח ביחס לעלות</div><div className={`value ${folio.pct >= 0 ? "pos" : "neg"}`}>{pct(folio.pct)}</div></div>
-                {folio.broker && <div><div className="label">מזומן בחשבון</div><div className="value">{both(folio.cash)}</div></div>}
-                {folio.week != null && <div><div className="label">רווח השבוע</div><div className={`value ${folio.week >= 0 ? "pos" : "neg"}`}>{both(folio.week)}</div></div>}
-              </div>
-            <p className="label" style={{ margin: "6px 0 0" }}>
-              {["buy", "wait", "sell"].map((k) => [k, folio.rows.filter((h) => statuses[h.symbol]?.key === k || (k === "sell" && statuses[h.symbol]?.key === "dup")).length]).filter(([, n]) => n).map(([k, n]) => `${STATUS[k].join(" ")}: ${n}`).join(" · ")}
-              {" · "}לפי דוח אינטראקטיב מ-{folio.asOf.toLocaleDateString("he-IL", { timeZone: "UTC" })}
-            </p>
-          </>} />
-        </details>
-      )}
-      <WeekAhead days={weekDays} />
-      <a className="button secondary-link" href="/invest/research">מחקר עדכני · לקנות, להחזיק או למכור</a>
-      {folio.broker && folio.rows.length > 0 && <SectionTabs tabs={TABS} />}
-
       <LiveQuotes symbols={folio.rows.map((h) => h.symbol)}>
         {/* 1. The portfolio now: the numbers, today's map and the holdings, each row opening its details */}
-        <div className="card" id="folio" style={{ marginTop: 4 }}>
-          <h2 style={{ margin: 0 }}>
-            {folio.broker ? "המצב עכשיו: התיק שלי (אחזקות)" : "התיק שלי"}{" "}
+        <InvestDisclosure id="folio" title={`החזקות · ${folio.rows.length}`} className={styles.group}>
+          <p className="label">נתוני החזקות{" "}
             <Info text={folio.broker
               ? "כמויות ועלות מאינטראקטיב, בשילוב מחירי השוק האחרונים שאומתו. המקור וזמן המחיר מופיעים ליד כל שווי; ללא מחיר מתאים נשמר מחיר הברוקר. המרת מטבע לפי דוח הברוקר כשזמין, לא שער מט״ח חי."
               : "לפי כל ההפקדות שסימנת ״קניתי״, במחירי היום"} />
-          </h2>
+          </p>
           {folio.rows.length === 0 ? (
             <p className="label">
               {folio.broker
@@ -374,22 +347,21 @@ export default async function Invest({ searchParams }) {
               <ExposureMap rings={exposureRings(groups, FUNDS, withIls)} ranking={exposureRanking(lt, money, HEAVY)} totalText={money(total)} heavy={HEAVY} asOf={folio.rows.map((h) => FUNDS[h.symbol]?.asOf).filter(Boolean).sort()[0]} />
             </>
           )}
-        </div>
+        </InvestDisclosure>
 
         {/* 2. Profit or loss since buying, per holding */}
         {folio.broker && folio.rows.length > 0 && (
-          <div className="card" id="pnl" style={{ marginTop: 12 }}>
-            <h2 style={{ margin: 0 }}>
-              💰 הרווח / ההפסד שלי מאז הקנייה: <span className={folio.profit >= 0 ? "pos" : "neg"}>{withIls(folio.profit)} ({pct(folio.pct)})</span>
-            </h2>
+          <InvestDisclosure id="pnl" title="רווח והפסד לפי החזקה" className={styles.group}>
             <HoldingsMap groups={groups} mode="profit" />
-          </div>
+          </InvestDisclosure>
         )}
       </LiveQuotes>
 
       {/* 3. Cash not yet invested, and what it buys */}
+      <InvestDisclosure id="cash" title={folio.broker ? "הקצאת מזומן" : `תוכנית השקעה · ${date(day)}`} className={styles.group}
+        open={Boolean(searchParams?.amount || searchParams?.cur) || undefined}>
       {folio.broker ? (
-        <div className="cash-line" id="cash">
+        <div className="cash-line">
           <h2 style={{ margin: 0 }}>💵 כסף לא מושקע בחשבון: {money(amount)} <span className="label">({ils(amount)})</span></h2>
           <Info text={`נבדק מאינטראקטיב בכל רענון (כולל קניות של היום). כל החלוקה למטה היא רק לכסף הזה, כך שלא נשאר מזומן בלי השקעה. השקלים לפי שער ההמרה של אינטראקטיב (${fx?.toFixed(3)}).`} />
         </div>
@@ -620,10 +592,11 @@ export default async function Invest({ searchParams }) {
         )}
       </LiveQuotes>
 
+      </InvestDisclosure>
+
       {/* 4. Recommendations and changes from here */}
       {folio.broker && heldRows.length > 0 && (
-        <div className="card next-steps" id="next" style={{ marginTop: 16 }}>
-          <h2>📌 המלצות ושינויים להמשך <Info text="מחושב מחדש בכל רענון: מה שבאמת יש בתיק מול החלוקה הרצויה, הסטטוס מהמחקר המעמיק עם התזמון של היום, והכפילויות בין הקרנות. לא ייעוץ השקעות." /></h2>
+        <InvestDisclosure id="next" title="שינויים לשקול בתיק" className={`${styles.group} next-steps`}>
           {sells.length > 0 && (
             <div className="rebalance">
               <h3>🔄 שינויים בתיק: למכור ← לקנות</h3>
@@ -699,12 +672,16 @@ export default async function Invest({ searchParams }) {
             </table>
           </div>
           {steps.length > 0 && <ul>{steps.map((s) => <li key={s.text}><span>{s.icon}</span> {s.text}</li>)}</ul>}
-        </div>
+        </InvestDisclosure>
       )}
 
       {/* 5. The picture now: the market and what the deep research found */}
-      <div className="card" id="picture" style={{ marginTop: 12 }}>
-        <h2>🧭 התמונה כרגע</h2>
+      <InvestDisclosure id="picture" title="סקירת שוק ומחקר קודם" className={styles.group}>
+        <WeekAhead days={weekDays} />
+        {folio.broker && folio.rows.length > 0 && <LiveQuotes symbols={tickerSymbols}>
+          <Ticker symbols={tickerSymbols} labels={{ VOO: "S&P 500", QQQM: "NASDAQ 100" }} />
+        </LiveQuotes>}
+        <p><a href="/invest/research">סקירה והחלטות קודמות בתיק</a></p>
         {researchDay ? (
           <p className="label">
             מחקר מעמיק מ-{researchDay.toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" })}: {studied.length} מניות, קרנות ומתכות, {studied.reduce((t, r) => t + r.sourceCount, 0)} מקורות.
@@ -743,11 +720,14 @@ export default async function Invest({ searchParams }) {
             <li>⛔ כפילות: קרן שיותר מחצי ממנה הן מניות מה-S&P 500, שכבר יש בליבה (VUAA ו-VWRA). היא לא נקנית, ואם מחזיקים בה מוצע למכור אותה. מניה שכבר {HEAVY}% מהחשבון בפועל (כולל מה שיש ממנה בתוך הקרנות) לא מקבלת כסף חדש.</li>
           </ul>
         </details>
-      </div>
+      </InvestDisclosure>
+
+      {folio.broker && folio.rows.length > 0 && <InvestDisclosure title="חלוקת התיק מול היעדים" className={styles.group}>
+        <ThemeCompare groups={groups} statuses={statuses} why={Object.fromEntries(folio.rows.map((h) => [h.symbol, whyShort(h.symbol)]))} money={money} total={total} />
+      </InvestDisclosure>}
 
       {/* 6. Every stock and fund, ranked; each row opens its details */}
-      <div className="card" id="rank" style={{ marginTop: 16 }}>
-        <h2>דירוג כל המניות והקרנות <Info text="סטטוס = המחקר המעמיק עם התזמון של היום (לחיצה על שורה: הפרטים, גרף והמקורות). ציון 0-100: תשואת 3, 6 ו-12 חודשים פחות חצי מהתנודתיות. מודגש = נקנה עכשיו. לחיצה על סימול פותחת אותו באינטראקטיב. לא ייעוץ השקעות." /></h2>
+      <InvestDisclosure id="rank" title="דירוג רשימת המעקב" className={styles.group}>
         <Screener
           themes={BUCKETS.map((b) => [b.key, b.name])}
           columns={[["#", "rank"], ["סימול", null], ["סטטוס", null], ["טכני", "tech"], ["שם", null], ["תחום", null], ["ציון", "score"], ["שנה", "m12"], ["שארפ", "sharpe"], ["סיכון", "vol"], ["דיבידנד", "div"], ["מחיר", "price"]]}
@@ -776,7 +756,7 @@ export default async function Invest({ searchParams }) {
             details: detailsFor(q.symbol, folio.rows.find((h) => h.symbol === q.symbol)),
           }))}
         />
-      </div>
-    </>
+      </InvestDisclosure>
+    </div>
   );
 }

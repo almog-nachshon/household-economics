@@ -1,0 +1,9 @@
+.signals {
+  border-top: 1px solid var(--line);
+  padding: 8px 12px;
+  font-size: .86rem;
+}
+
+.signals p { margin: 6px 0; }
+.signals summary { cursor: pointer; color: var(--muted); }
+.scale { display: flex; gap: 5px 12px; align-items: baseline; flex-wrap: wrap; }

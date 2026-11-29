@@ -134,19 +134,21 @@ export function ExposureMap({ rings, ranking, totalText, heavy, asOf }) {
     return <text x={cx + r * Math.cos(a)} y={cy + r * Math.sin(a)} fill={payload.ink ?? "#1f2a30"} fontSize={10} fontWeight={700} textAnchor="middle" dominantBaseline="central">{payload.title.replace(/\.L$/, "")}</text>;
   };
   const ring = { dataKey: "value", nameKey: "title", startAngle: 90, endAngle: -270, stroke: "var(--card)", strokeWidth: 1.5, isAnimationActive: false };
+  // Recharts forwards data IDs to SVG sectors. Keep them as React keys so they cannot shadow page anchors.
+  const pieData = (rows) => rows.map(({ id, ...data }) => data);
   return (
     <div className="xp">
       <div>
         <div className="hpie-chart">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
-              <Pie {...ring} data={rings.themes} innerRadius="30%" outerRadius="50%">
+              <Pie {...ring} data={pieData(rings.themes)} innerRadius="30%" outerRadius="50%">
                 {rings.themes.map((d) => <Cell key={d.id} fill={d.color} />)}
               </Pie>
-              <Pie {...ring} data={rings.holdings} innerRadius="52%" outerRadius="74%" label={symbolLabel} labelLine={false}>
+              <Pie {...ring} data={pieData(rings.holdings)} innerRadius="52%" outerRadius="74%" label={symbolLabel} labelLine={false}>
                 {rings.holdings.map((d) => <Cell key={d.id} fill={d.color} />)}
               </Pie>
-              <Pie {...ring} data={rings.parts} innerRadius="76%" outerRadius="97%">
+              <Pie {...ring} data={pieData(rings.parts)} innerRadius="76%" outerRadius="97%">
                 {rings.parts.map((d) => <Cell key={d.id} fill={d.color} fillOpacity={d.opacity} />)}
               </Pie>
               <Tooltip content={<Tip />} />

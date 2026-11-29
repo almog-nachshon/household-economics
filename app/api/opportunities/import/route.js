@@ -1,15 +1,8 @@
-import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { COOKIE, verifySession } from "@/lib/session";
 import { IMPORT_LIMIT, validateOpportunityResearch } from "@/lib/opportunity-schema.mjs";
-
-function canonicalJson(key, value) {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
-  }
-  return value;
-}
+import { opportunityResearchRecord } from "@/lib/opportunity-research-record.mjs";
 
 async function readJson(body) {
   const reader = body.getReader();
@@ -60,13 +53,10 @@ export async function POST(request) {
   const { data } = parsed;
   const errors = validateOpportunityResearch(data);
   if (errors.length) return Response.json({ errors }, { status: 422 });
-  const payload = JSON.stringify(data, canonicalJson);
-  const id = createHash("sha256").update(payload).digest("hex");
+  const record = opportunityResearchRecord(data);
+  const { id } = record;
   try {
-    await db.opportunityResearch.create({ data: {
-      id, title: data.title, asOf: new Date(data.asOf), schemaVersion: data.schemaVersion,
-      screenedCount: data.universe.screenedCount, reportCount: data.reports.length, payload,
-    } });
+    await db.opportunityResearch.create({ data: record });
     return Response.json({ id }, { status: 201 });
   } catch (error) {
     if (error.code === "P2002") return Response.json({ id, duplicate: true });

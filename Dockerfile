@@ -16,6 +16,8 @@ COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/node_modules/prisma ./node_modules/prisma
 COPY --from=build /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=build /app/scripts/market-opportunity-worker.mjs ./scripts/
+COPY --from=build /app/lib/market-opportunity-*.mjs /app/lib/technicals.js ./lib/
 VOLUME /data
 EXPOSE 3000
-CMD ["sh", "-c", "node node_modules/prisma/build/index.js db push --skip-generate && node server.js"]
+CMD ["sh", "-c", "node node_modules/prisma/build/index.js db push --skip-generate || exit; (while true; do node scripts/market-opportunity-worker.mjs; sleep 60; done) & exec node server.js"]

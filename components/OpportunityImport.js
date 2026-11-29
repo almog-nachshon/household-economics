@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export default function OpportunityImport({ limit }) {
+export default function OpportunityImport({ limit, side = "long" }) {
   const [errors, setErrors] = useState([]);
   const [pending, setPending] = useState(false);
   const router = useRouter();
@@ -32,7 +32,7 @@ export default function OpportunityImport({ limit }) {
         return;
       }
       form.reset();
-      router.push(`/invest/opportunities?run=${result.id}&imported=${result.duplicate ? "duplicate" : "new"}`);
+      router.push(`/invest/opportunities?run=${result.id}&side=${side}&imported=${result.duplicate ? "duplicate" : "new"}`);
       router.refresh();
     } catch {
       setErrors(["הייבוא נכשל. בדקו את החיבור ונסו שוב."]);

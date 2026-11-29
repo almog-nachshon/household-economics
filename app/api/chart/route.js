@@ -1,3 +1,5 @@
+import { chartSignals, completedDailyCandles } from "@/lib/chart-signals.mjs";
+
 // Price history for the details panel's chart, from Yahoo's chart endpoint, cached for 5 minutes. The last week
 // (30-minute bars), month (hourly), 3 months or year (daily), or 5 years (weekly). Returns {candles: [{time, open, high,
 // low, close, volume}], prev, currency, ma50, ma200}; prev is the close before the range, the base for its change, and
@@ -24,14 +26,16 @@ export async function GET(req) {
     const r = (await res.json()).chart.result[0];
     const q = r.indicators.quote[0];
     const all = r.timestamp
-      .map((time, i) => ({ time, open: q.open[i], high: q.high[i], low: q.low[i], close: q.close[i], volume: q.volume[i] ?? 0 }))
+      .map((time, i) => ({ time, open: q.open[i], high: q.high[i], low: q.low[i], close: q.close[i], volume: q.volume?.[i] ?? null }))
       .filter((b) => b.open != null && b.high != null && b.low != null && b.close != null);
     if (!DAYS[range]) return Response.json({ candles: all, prev: range === "5y" ? null : r.meta.chartPreviousClose ?? null, currency: r.meta.currency });
     const from = Date.now() / 1000 - DAYS[range] * 86400;
     const visible = (line) => line.filter((b) => b.time >= from);
     const candles = visible(all);
     const before = all[all.length - candles.length - 1];
-    return Response.json({ candles, prev: before?.close ?? null, currency: r.meta.currency, ma50: visible(average(all, 50)), ma200: visible(average(all, 200)) });
+    const strategy = chartSignals(completedDailyCandles(all, r.meta));
+    return Response.json({ candles, prev: before?.close ?? null, currency: r.meta.currency, ma20: visible(average(all, 20)), ma50: visible(average(all, 50)),
+      ma200: visible(average(all, 200)), strategy: { ...strategy, signals: visible(strategy.signals) } });
   } catch (e) {
     return Response.json({ error: e.message }, { status: 502 });
   }
