@@ -1,0 +1,176 @@
+//@version=6
+indicator("בית 2030 · קנייה ומכירה", shorttitle = "בית 2030", overlay = true, max_boxes_count = 500, max_labels_count = 500, max_lines_count = 500)
+// One indicator for buying and selling. The core was chosen by the test in research/indicators/test.py (results in
+// docs/indicator-test.md): of 11 popular BUY/SELL indicators on 127 symbols, 2010-2026, only the 20-candle Donchian
+// breakout beat "buy on any day" in both the fitting years (2010-2018) and the untouched years (2019-2026).
+// BUY = a close above the highest high of the previous 20 candles, above the long trend (EMA 200).
+// SELL = a close below the lowest low of the previous 20 candles; below the EMA 200 it is marked strong.
+// The trail line is that stop (the 20-candle low in an uptrend, the 20-candle high in a downtrend).
+// The edge is small (about 2 points over 54%): a guide, not a prediction.
+
+hebrew = input.string("עברית", "שפה · Language", options = ["עברית", "English"]) == "עברית"
+ui(string english, string he) => hebrew ? he : english
+gSignal = "איתותים · Signals"
+len = input.int(20, "חלון פריצה (נרות) · Breakout window", minval = 5, maxval = 100, group = gSignal)
+trendLen = input.int(200, "קו מגמה ארוך (EMA) · Long trend", minval = 50, maxval = 400, group = gSignal)
+buyAboveTrend = input.bool(true, "קנייה רק מעל הקו הצהוב · Buy only above the long trend", group = gSignal)
+alertNow = input.bool(false, "התראה מיידית בנר פתוח (עלולה להתבטל) · Alert immediately", group = gSignal)
+gLook = "תצוגה · Display"
+showFill = input.bool(true, "צביעה בין המחיר לקו · Shade to the trail", group = gLook)
+showZones = input.bool(true, "תוכנית עסקה בקנייה (כניסה, SL, TP1-3) · Trade plan", group = gLook)
+showLevels = input.bool(true, "קווים רוחביים (תמיכה והתנגדות) · Horizontal levels", group = gLook)
+pivotLen = input.int(10, "רגישות הקווים הרוחביים · Level pivot bars", minval = 3, maxval = 50, group = gLook)
+levelCount = input.int(3, "כמה קווים מכל סוג · Levels per side", minval = 1, maxval = 10, group = gLook)
+showTable = input.bool(true, "טבלת מצב · Status table", group = gLook)
+
+UP = #00e5ff
+DOWN = #ff4fa3
+TREND = #ffd600
+price(float x) => na(x) ? "—" : str.tostring(x, format.mintick)
+pct(float x) => na(x) ? "—" : str.tostring(x, "#.##") + "%"
+
+// ---- the signal ----
+hi = ta.highest(high, len)[1]
+lo = ta.lowest(low, len)[1]
+trend = ta.ema(close, trendLen)
+// Live: runs on every tick (1-minute charts too). Pine rolls the state back before each live tick and keeps it when
+// the candle closes, so a live BUY/SELL can still vanish until that close.
+var int dir = 0
+dir := close > hi ? 1 : close < lo ? -1 : dir
+flipUp = dir == 1 and nz(dir[1]) != 1
+flipDown = dir == -1 and nz(dir[1]) != -1
+buy = flipUp and (not buyAboveTrend or close > trend)
+sell = flipDown
+strongSell = sell and close < trend
+
+var float entry = na
+var float stop = na
+var float target = na
+var int lastTime = na
+var float lastPrice = na
+var string lastSignal = na
+if buy
+    entry := close
+    stop := lo
+    target := close > lo ? close + 2 * (close - lo) : na
+if flipDown
+    entry := na
+    stop := na
+    target := na
+if buy or sell
+    lastTime := time_close
+    lastPrice := close
+    lastSignal := buy ? ui("BUY", "קנייה") : strongSell ? ui("Strong SELL", "מכירה חזקה") : ui("SELL", "מכירה")
+
+// ---- lines and shading ----
+trail = dir == 1 ? lo : dir == -1 ? hi : na
+trailShown = dir != nz(dir[1]) ? na : trail
+pTrail = plot(trailShown, "סטופ נגרר · Trail", color = dir == 1 ? UP : DOWN, width = 2, style = plot.style_linebr)
+pPrice = plot(close, "מחיר · Price", color = na, display = display.none)
+fill(pPrice, pTrail, color = showFill and not na(trailShown) ? color.new(dir == 1 ? UP : DOWN, 82) : na, title = "צביעה · Shade")
+plot(trend, "קו מגמה ארוך · EMA", color = TREND, width = 2)
+
+// ---- BUY / SELL labels with the price ----
+if buy
+    label.new(bar_index, low, "▲ " + ui("BUY ", "קנייה ") + price(close), yloc = yloc.belowbar, style = label.style_label_up, color = UP, textcolor = #0b1220, size = size.normal)
+if sell
+    label.new(bar_index, high, "▼ " + (strongSell ? ui("SELL! ", "מכירה חזקה ") : ui("SELL ", "מכירה ")) + price(close), yloc = yloc.abovebar, style = label.style_label_down, color = strongSell ? #ff1744 : DOWN, textcolor = color.white, size = size.normal)
+
+// ---- the trade plan on each BUY, like a Long Position tool: Entry, SL at the stop of the signal candle (risk = R),
+// TP1 / TP2 / TP3 at 1R / 2R / 3R, dashed lines with tags on the right. It grows while the trend lasts and freezes at
+// the SELL.
+var box tpBox = na
+var box slBox = na
+var array<line> planLines = array.new<line>()
+var array<label> planTags = array.new<label>()
+GREEN = #00c48c
+planLevel(float y, color tint, string tag) =>
+    planLines.push(line.new(bar_index, y, bar_index + 5, y, color = color.new(tint, 20), style = line.style_dashed))
+    planTags.push(label.new(bar_index + 5, y, tag + "  " + price(y), style = label.style_label_left, color = tint, textcolor = color.white, size = size.small))
+if showZones and buy and close > lo
+    r = close - lo
+    planLines := array.new<line>()
+    planTags := array.new<label>()
+    tpBox := box.new(bar_index, close + 3 * r, bar_index + 5, close, border_color = na, bgcolor = color.new(GREEN, 82))
+    slBox := box.new(bar_index, close, bar_index + 5, lo, border_color = na, bgcolor = color.new(#f23645, 78))
+    planLevel(close + 3 * r, UP, "▶ TP3")
+    planLevel(close + 2 * r, GREEN, "★ TP2")
+    planLevel(close + r, GREEN, "● TP1")
+    planLevel(close, #2962ff, "▶ " + ui("Entry", "כניסה"))
+    planLevel(lo, #f23645, "✕ SL")
+if not na(tpBox)
+    rightEdge = dir == 1 ? bar_index + 5 : bar_index
+    box.set_right(tpBox, rightEdge)
+    box.set_right(slBox, rightEdge)
+    for ln in planLines
+        ln.set_x2(rightEdge)
+    for tg in planTags
+        tg.set_x(rightEdge)
+    if dir != 1
+        tpBox := na
+        slBox := na
+
+// ---- horizontal support and resistance at the latest swing lows and highs ----
+ph = ta.pivothigh(high, pivotLen, pivotLen)
+pl = ta.pivotlow(low, pivotLen, pivotLen)
+var array<line> resLines = array.new<line>()
+var array<line> supLines = array.new<line>()
+var array<label> resTags = array.new<label>()
+var array<label> supTags = array.new<label>()
+addLevel(array<line> lines, array<label> tags, float level, color tint) =>
+    lines.push(line.new(bar_index - pivotLen, level, bar_index, level, extend = extend.right, color = color.new(tint, 25), width = 1, style = line.style_dashed))
+    tags.push(label.new(bar_index - pivotLen, level, price(level), style = label.style_none, textcolor = tint, size = size.small))
+    if lines.size() > levelCount
+        line.delete(lines.shift())
+        label.delete(tags.shift())
+if showLevels and not na(ph)
+    addLevel(resLines, resTags, ph, DOWN)
+if showLevels and not na(pl)
+    addLevel(supLines, supTags, pl, UP)
+
+// ---- alerts: one alert with "Any alert() function call" sends these ----
+alertcondition(buy and barstate.isconfirmed, "BUY · קנייה", "{{ticker}} BUY / קנייה {{close}}")
+alertcondition(sell and barstate.isconfirmed, "SELL · מכירה", "{{ticker}} SELL / מכירה {{close}}")
+freq = alertNow ? alert.freq_once_per_bar : alert.freq_once_per_bar_close
+if buy
+    alert(syminfo.ticker + " · " + timeframe.period + " · BUY / קנייה " + price(close) + " · SL " + price(lo) + " · TP1 " + price(2 * close - lo) + " · TP2 " + price(target) + " · TP3 " + price(4 * close - 3 * lo), freq)
+if sell
+    alert(syminfo.ticker + " · " + timeframe.period + (strongSell ? " · SELL! / מכירה חזקה " : " · SELL / מכירה ") + price(close), freq)
+
+// ---- directions on the daily and weekly charts (closed candles only) ----
+donchianDir(int n) =>
+    h = ta.highest(high, n)[1]
+    l = ta.lowest(low, n)[1]
+    var int d = 0
+    d := close > h ? 1 : close < l ? -1 : d
+    barstate.isconfirmed ? d : d[1]
+intraday = timeframe.in_seconds() < 86400
+dayDir = request.security(syminfo.tickerid, "D", donchianDir(len), lookahead = barmerge.lookahead_off)
+weekDir = request.security(syminfo.tickerid, "W", donchianDir(len), lookahead = barmerge.lookahead_off)
+dirText(int d) => d == 1 ? ui("Up ▲", "עולה ▲") : d == -1 ? ui("Down ▼", "יורד ▼") : "—"
+dirColor(int d) => d == 1 ? UP : d == -1 ? DOWN : #9aa4b2
+[diPlus, diMinus, adx] = ta.dmi(14, 14)
+
+var table t = table.new(position.top_right, 2, 11, bgcolor = color.new(#131a2a, 5), border_width = 1, border_color = #26324a)
+row(int r, string k, string v, color tint = color.white) =>
+    table.cell(t, hebrew ? 1 : 0, r, k, text_color = #9fb0c8, text_size = size.small, text_halign = hebrew ? text.align_right : text.align_left)
+    table.cell(t, hebrew ? 0 : 1, r, v, text_color = tint, text_size = size.small, text_halign = hebrew ? text.align_left : text.align_right)
+
+if barstate.islast and showTable
+    row(0, ui("Direction · ", "כיוון · ") + timeframe.period, dirText(dir), dirColor(dir))
+    row(1, ui("Daily / weekly", "יומי / שבועי"), (intraday ? dirText(dayDir) : "—") + "  ·  " + dirText(weekDir), dirColor(weekDir))
+    row(2, ui("Long trend (yellow)", "מגמה ארוכה (הקו הצהוב)"), close > trend ? ui("Above", "מעל") : ui("Below", "מתחת"), close > trend ? UP : DOWN)
+    strength = adx >= 25 ? ui("strong", "חזקה") : adx >= 18 ? ui("moderate", "בינונית") : ui("weak / sideways", "חלשה / דשדוש")
+    row(3, ui("Trend strength (ADX)", "עוצמת מגמה (ADX)"), str.tostring(adx, "#") + " · " + strength, adx >= 25 ? color.white : #9fb0c8)
+    row(4, ui("Last signal", "איתות אחרון"), na(lastSignal) ? "—" : lastSignal + " " + price(lastPrice), na(lastSignal) ? color.white : str.contains(lastSignal, "BUY") or str.contains(lastSignal, "קנייה") ? UP : DOWN)
+    row(5, ui("When", "מתי (ישראל)"), na(lastTime) ? "—" : str.format_time(lastTime, "dd/MM/yy HH:mm", "Asia/Jerusalem"))
+    if dir == 1
+        row(6, ui("Exit if a candle closes below", "יציאה אם נר נסגר מתחת ל-"), price(lo) + "  (" + pct(100 * (lo / close - 1)) + ")", DOWN)
+        row(7, ui("TP1 / TP2 / TP3 · SL", "TP1 / TP2 / TP3 · SL"), na(entry) ? "—" : price(2 * entry - stop) + " / " + price(target) + " / " + price(4 * entry - 3 * stop) + " · " + price(stop))
+    else
+        nextBuy = price(hi) + (buyAboveTrend and close < trend ? ui(" and above the yellow line", " וגם מעל הקו הצהוב") : "")
+        row(6, ui("Buy if a candle closes above", "קנייה אם נר נסגר מעל"), nextBuy, UP)
+        row(7, ui("TP1 / TP2 / TP3 · SL", "TP1 / TP2 / TP3 · SL"), "—")
+    row(8, ui("Tested accuracy (2019-2026)", "דיוק בבדיקה (2019-2026)"), ui("BUY 56% vs 54% any day", "קנייה 56% מול 54% בכל יום"), #9fb0c8)
+    row(9, ui("Colors", "צבעים"), ui("turquoise = up · pink = down · yellow = EMA " , "טורקיז = עלייה · ורוד = ירידה · צהוב = EMA ") + str.tostring(trendLen), #9fb0c8)
+    row(10, ui("Dashed lines", "קווים מקווקווים"), ui("support (turquoise) · resistance (pink)", "תמיכה (טורקיז) · התנגדות (ורוד)"), #9fb0c8)
