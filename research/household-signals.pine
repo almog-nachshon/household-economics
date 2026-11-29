@@ -65,10 +65,10 @@ if buy or sell
 // ---- lines and shading ----
 trail = dir == 1 ? lo : dir == -1 ? hi : na
 trailShown = dir != nz(dir[1]) ? na : trail
-pTrail = plot(trailShown, "סטופ נגרר · Trail", color = dir == 1 ? UP : DOWN, width = 2, style = plot.style_linebr)
+pTrail = plot(trailShown, "סטופ נגרר · Trail", color = dir == 1 ? UP : DOWN, linewidth = 2, style = plot.style_linebr)
 pPrice = plot(close, "מחיר · Price", color = na, display = display.none)
 fill(pPrice, pTrail, color = showFill and not na(trailShown) ? color.new(dir == 1 ? UP : DOWN, 82) : na, title = "צביעה · Shade")
-plot(trend, "קו מגמה ארוך · EMA", color = TREND, width = 2)
+plot(trend, "קו מגמה ארוך · EMA", color = TREND, linewidth = 2)
 
 // ---- BUY / SELL labels with the price ----
 if buy
@@ -145,7 +145,7 @@ donchianDir(int n) =>
     d := close > h ? 1 : close < l ? -1 : d
     barstate.isconfirmed ? d : d[1]
 intraday = timeframe.in_seconds() < 86400
-dayDir = request.security(syminfo.tickerid, "D", donchianDir(len), lookahead = barmerge.lookahead_off)
+dayDir = request.security(syminfo.tickerid, intraday ? "D" : timeframe.period, donchianDir(len), lookahead = barmerge.lookahead_off)
 weekDir = request.security(syminfo.tickerid, "W", donchianDir(len), lookahead = barmerge.lookahead_off)
 dirText(int d) => d == 1 ? ui("Up ▲", "עולה ▲") : d == -1 ? ui("Down ▼", "יורד ▼") : "—"
 dirColor(int d) => d == 1 ? UP : d == -1 ? DOWN : #9aa4b2
