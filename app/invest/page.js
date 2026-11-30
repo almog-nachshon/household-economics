@@ -32,7 +32,7 @@ import { TechTag } from "@/components/TechPanel";
 import { duplicateOf, lookThrough, HEAVY, FUNDS } from "@/lib/overlap";
 import { exposureRings, exposureRanking } from "@/lib/maps";
 import { ExposureMap } from "@/components/Charts";
-import { catcherPicks } from "@/lib/catcher-picks";
+import { catcherExits, catcherPicks } from "@/lib/catcher-picks";
 import OrderPlan from "@/components/OrderPlan";
 
 export const dynamic = "force-dynamic";
@@ -185,6 +185,7 @@ export default async function Invest({ searchParams }) {
   const why = (s) => statuses[s]?.dup?.reason ?? statuses[s]?.timing?.join(" · ") ?? (research[s]?.summary ? mix(s) + research[s].summary : null) ?? signals[s]?.reasons?.[0] ?? "";
   // The stock catcher's trades that can be entered now, with the same cash (lib/catcher-picks.js).
   const catcher = folio.broker ? await catcherPicks().catch(() => []) : [];
+  const exitsOf = folio.broker ? await catcherExits().catch(() => null) : null;
   // The same, in one short line for the lists of holdings, where the full duplicate reason would repeat row after row.
   const whyShort = (s) => (statuses[s]?.dup ? `${Math.round(statuses[s].dup.inSp500)}% מהקרן במניות S&P 500` : why(s));
   // How much more (ILS) each single stock may take before it is HEAVY% of the account, counting the funds' share of it.
@@ -245,6 +246,28 @@ export default async function Invest({ searchParams }) {
     if (!row) fused.push((row = { key, g, gap: g ? g.target - g.pct : null, over: g ? g.pct >= g.target : false, picks: [] }));
     row.picks.push(c);
   }
+  // Selling, fused: per holding, every reason to sell now (a live break below the indicator's exit line, the nightly
+  // SELL, the research saying sell), all its units, and a sharp-drop warning apart. The indicator sells the whole
+  // position; the research sell is the same one the changes block below works out with tax.
+  const timeOf = (iso) => new Date(iso).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit" });
+  const sellRows = [];
+  const dropRows = [];
+  const exitLines = [];
+  for (const h of folio.rows) {
+    const reasons = [];
+    for (const sg of exitsOf?.sells?.[h.symbol] ?? []) {
+      if (sg.kind === "liveSell") reasons.push(`🔴 בלייב ${timeOf(sg.d.at)}: ירדה ל-${sg.d.price.toFixed(2)}, מתחת לקו היציאה ${sg.d.exitBelow.toFixed(2)}${sg.d.strong ? " וגם מתחת לקו הצהוב" : ""}`);
+      else reasons.push(`▼ האינדיקטור: סגירה ב-${sg.d.close.toFixed(2)} מתחת לשפל 20 הימים${sg.kind === "strongSell" ? " וגם מתחת לקו הצהוב" : ""}`);
+    }
+    if (statuses[h.symbol]?.key === "sell") reasons.push(`🔴 המחקר: למכור${statuses[h.symbol]?.dup ? " (כפילות)" : ""}`);
+    if (reasons.length) sellRows.push({ h, reasons });
+    const drop = exitsOf?.drops?.[h.symbol];
+    if (drop && !reasons.length) dropRows.push({ h, drop });
+    const line = exitsOf?.lines?.[h.symbol];
+    const price = market.bySymbol[h.symbol]?.price ?? line?.close;
+    if (line) exitLines.push({ symbol: h.symbol, price, line: line.exitBelow, down: line.dir === -1, gap: price ? (100 * (price - line.exitBelow)) / price : null });
+  }
+  exitLines.sort((a, b) => (a.down ? -1 : 0) - (b.down ? -1 : 0) || (a.gap ?? 99) - (b.gap ?? 99));
   const groupRank = (f) => (f.key === "outside" ? 1 : f.over ? 2 : 0);
   fused.sort((a, b) => groupRank(a) - groupRank(b) || (b.gap ?? 0) - (a.gap ?? 0));
 
@@ -492,6 +515,37 @@ export default async function Invest({ searchParams }) {
               </div>
             </div>
           )}
+          {(sellRows.length > 0 || dropRows.length > 0) && (
+            <div className="extra-box" style={{ marginTop: 12, borderColor: "#f23645" }}>
+              <h2 style={{ margin: 0 }}>
+                ▼ למכור מהתיק{" "}
+                <Info text="היתוך של כל הסיבות למכור עכשיו: שבירה בלייב של קו היציאה של האינדיקטור (שפל 20 הימים, נבדק כל 5 דקות בזמן המסחר), איתות המכירה של הסריקה בלילה, והמחקר כשהוא אומר למכור. האינדיקטור מוכר את כל ההחזקה. שבירה בלייב יכולה לחזור עד הסגירה, והאישור בסריקה של 23:40. ההתראה נשלחת גם לטלגרם באותו רגע." />
+              </h2>
+              <div className="table-scroll">
+                <table className="compact">
+                  <thead><tr><th>החזקה</th><th>למה</th><th>כמה למכור</th><th>רווח / הפסד</th></tr></thead>
+                  <tbody>
+                    {sellRows.map(({ h, reasons }) => (
+                      <tr key={h.symbol}>
+                        <td><span className="sym"><Logo id={h.symbol} label={h.name} size={18} /><b>{h.symbol}</b></span></td>
+                        <td className="wrap">{reasons.map((r) => <div key={r}>{r}</div>)}</td>
+                        <td><b className="neg">הכל: {h.units} {h.units === 1 ? "יחידה" : "יחידות"}</b><div className="label">≈ {both(h.value)}</div></td>
+                        <td className={h.profit >= 0 ? "pos" : "neg"}>{both(h.profit)} <span className="label">({(h.pct * 100).toFixed(1)}%)</span></td>
+                      </tr>
+                    ))}
+                    {dropRows.map(({ h, drop }) => (
+                      <tr key={h.symbol} style={{ opacity: 0.85 }}>
+                        <td><span className="sym"><Logo id={h.symbol} label={h.name} size={18} /><b>{h.symbol}</b></span></td>
+                        <td className="wrap">⚠️ ירידה חדה {drop.d.day.toFixed(1)}% היום ({timeOf(drop.d.at)}). {drop.d.dir === -1 ? "כבר במגמת ירידה לפי האינדיקטור." : `עוד מעל קו היציאה ${drop.d.exitBelow.toFixed(2)}.`}</td>
+                        <td className="label">עוד לא מוכרים: אזהרה</td>
+                        <td className={h.profit >= 0 ? "pos" : "neg"}>{both(h.profit)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
           {fused.length > 0 && (
             <div className="extra-box" style={{ marginTop: 12 }}>
               <h2 style={{ margin: 0 }}>
@@ -528,6 +582,27 @@ export default async function Invest({ searchParams }) {
               </div>
               <p className="label" style={{ marginBottom: 0 }}><a href="/invest/catcher">כל האיתותים בלוכד המניות ←</a></p>
             </div>
+          )}
+          {exitLines.length > 0 && (
+            <details style={{ marginTop: 10 }}>
+              <summary className="label">📉 קו היציאה של כל החזקה לפי האינדיקטור (נבדק בלייב כל 5 דקות)</summary>
+              <div className="table-scroll">
+                <table className="compact">
+                  <thead><tr><th>החזקה</th><th>מחיר</th><th>קו היציאה</th><th>מרחק</th></tr></thead>
+                  <tbody>
+                    {exitLines.map((x) => (
+                      <tr key={x.symbol}>
+                        <td><b>{x.symbol}</b></td>
+                        <td>{x.price?.toFixed(2) ?? "—"}</td>
+                        <td>{x.down ? <span className="neg">כבר במגמת ירידה</span> : x.line.toFixed(2)}</td>
+                        <td className={x.gap != null && x.gap < 3 ? "neg" : undefined}>{x.down || x.gap == null ? "—" : `${x.gap.toFixed(1)}%`}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="label">ירידה מתחת לקו = התראת מכירה מיד בטלגרם ובאתר. ירידה של 5% ביום בלי לשבור את הקו = אזהרה. קרנות לונדון (VUAA, VWRA) לא נבדקות.</p>
+            </details>
           )}
           {waiting.length > 0 && (
             <p className="label">
