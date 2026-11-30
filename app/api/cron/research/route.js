@@ -1,13 +1,14 @@
 import { db } from "@/lib/db";
-import { brokerState } from "@/lib/ibkr";
+import { brokerState, verifyStock } from "@/lib/ibkr";
+import { THEMES } from "@/lib/catcher-themes.mjs";
 import { CANDIDATES } from "@/lib/portfolio";
 import { pickTargets, researchWindow, saveDaily } from "@/lib/research-daily.mjs";
 
 export const dynamic = "force-dynamic";
 
 // The scheduled pre-market research (lib/research-daily.mjs), for the cloud Claude Code task only, behind
-// RESEARCH_PUSH_SECRET. GET: whether now is the hour before pre-market and which symbols to research (tickers and
-// names only, no amounts). POST: the research JSON, checked against the fixed rule and saved to Research.
+// RESEARCH_PUSH_SECRET. GET: whether now is the hour before pre-market and which symbols to research (holdings, then
+// the stock catcher's fresh BUYs, then candidates; tickers and names only, no amounts). POST: the research JSON, checked against the fixed rule and saved to Research.
 const allowed = (req) => {
   const secret = process.env.RESEARCH_PUSH_SECRET;
   return Boolean(secret) && req.headers.get("authorization") === `Bearer ${secret}`;
@@ -27,7 +28,16 @@ export async function GET(req) {
   const ok = (c) => !verified.size || verified.has(c.symbol);
   const held = (broker?.positions ?? []).map((p) => ({ symbol: p.symbol, name: CANDIDATES[p.symbol]?.name ?? p.name, bucket: CANDIDATES[p.symbol]?.bucket ?? null }));
   const candidates = Object.values(CANDIDATES).filter((c) => c.buyable && ok(c));
-  return Response.json({ ...window, run: true, symbols: pickTargets({ held, candidates, research }) });
+  // Stocks the stock catcher marked BUY (nightly or live) in the last 4 days, newest first, each verified at IBKR.
+  const signals = await db.catcherSignal.findMany({ where: { kind: { in: ["buy", "live"] }, createdAt: { gte: new Date(Date.now() - 4 * 24 * 3600 * 1000) } }, orderBy: { createdAt: "desc" } });
+  const themeName = (k) => THEMES.find((t) => t.key === k)?.name ?? null;
+  const caught = [];
+  for (const s of signals) {
+    if (caught.some((c) => c.symbol === s.symbol) || /[=.]/.test(s.symbol)) continue;
+    if (!verified.has(s.symbol) && !(await verifyStock(s.symbol).catch(() => false))) continue;
+    caught.push({ symbol: s.symbol, name: CANDIDATES[s.symbol]?.name ?? JSON.parse(s.data).name ?? s.symbol, bucket: CANDIDATES[s.symbol]?.bucket ?? themeName(s.theme), at: s.createdAt });
+  }
+  return Response.json({ ...window, run: true, symbols: pickTargets({ held, caught, candidates, research }) });
 }
 
 export async function POST(req) {
