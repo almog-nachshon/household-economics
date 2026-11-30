@@ -32,7 +32,7 @@ import { TechTag } from "@/components/TechPanel";
 import { duplicateOf, lookThrough, HEAVY, FUNDS } from "@/lib/overlap";
 import { exposureRings, exposureRanking } from "@/lib/maps";
 import { ExposureMap } from "@/components/Charts";
-import { catcherExits, catcherPicks } from "@/lib/catcher-picks";
+import { catcherExits, catcherPicks, entryGate, newThemes } from "@/lib/catcher-picks";
 import OrderPlan from "@/components/OrderPlan";
 
 export const dynamic = "force-dynamic";
@@ -169,6 +169,7 @@ export default async function Invest({ searchParams }) {
     .filter((x) => x.pct >= HEAVY && x.direct > 0)
     .map((x) => ({ ...x, direct: (x.direct / total) * 100, via: (x.via / total) * 100 }));
   const statuses = {};
+  const gate = await entryGate().catch(() => () => null);
   for (const s of new Set([...Object.keys(market.bySymbol), ...heldSet])) {
     const st = statusOf(research[s], signals[s], market.bySymbol[s]?.price);
     const dup = duplicateOf(s);
@@ -178,6 +179,15 @@ export default async function Invest({ searchParams }) {
       : hv && st?.key === "buy"
         ? { ...st, key: "wait", timing: [...(st.timing ?? []), `כבר ${Math.round(hv.pct)}% מהחשבון בפועל, כולל מה שיש ממנה בתוך הקרנות: לא מוסיפים`] }
         : st;
+  }
+  // The indicator as the last timing rule: a stock (not a fund, a London listing or a metal) is bought only at an entry
+  // point of the TradingView indicator, a fresh BUY or a live breakout (lib/catcher-picks.js entryGate); otherwise its
+  // "buy" waits with the reason, and the cash goes to the next one.
+  for (const s of Object.keys(statuses)) {
+    const st = statuses[s];
+    if (st?.key !== "buy" || FUNDS[s] || isMetal(s) || /\.L$/.test(s)) continue;
+    const block = gate(s);
+    if (block) statuses[s] = { ...st, key: "wait", timing: [...(st.timing ?? []), block] };
   }
   // With a ChatGPT research too, the status is the 50/50 average (lib/research-mix.js); the text is Claude's, so the
   // two scores lead it, or a "wait" text would sit under a "buy" status.
@@ -216,6 +226,20 @@ export default async function Invest({ searchParams }) {
     ? nextSteps({ rows: folio.rows, total, statuses, signals, waiting, metalsPct, dupes: heldRows.filter((h) => statuses[h.symbol]?.dup), heavy })
     : [];
 
+  // Holdings outside the portfolio's themes (stocks the catcher suggested) each get a new theme of their own, named by
+  // the catcher (lib/catcher-picks.js newThemes), instead of one "other".
+  const outside = folio.rows.filter((h) => !h.bucket);
+  const themeNew = await newThemes(outside.map((h) => h.symbol)).catch(() => ({}));
+  const NEW_COLORS = ["#7c3aed", "#0891b2", "#be185d", "#65a30d", "#c2410c", "#4f46e5"];
+  const newGroups = [...new Set(outside.map((h) => themeNew[h.symbol] ?? "אחר"))].map((name, i) => {
+    const rows = outside.filter((h) => (themeNew[h.symbol] ?? "אחר") === name);
+    const value = rows.reduce((t, h) => t + h.value, 0);
+    return {
+      key: name === "אחר" ? "other" : `new:${name}`, name: name === "אחר" ? "אחר" : `🆕 ${name}`, color: name === "אחר" ? "#5f6f77" : NEW_COLORS[i % NEW_COLORS.length],
+      value, pct: (value / total) * 100, target: null, valueText: withIls(value),
+      rows: rows.map((h) => ({ symbol: h.symbol, name: h.name, value: h.value, pct: (h.value / total) * 100, valueText: withIls(h.value) })),
+    };
+  });
   // The maps: each theme's holdings and the cash, as % of the whole account.
   const groups = [
     ...BUCKETS.map((b) => {
@@ -226,12 +250,7 @@ export default async function Invest({ searchParams }) {
         rows: rows.map((h) => ({ symbol: h.symbol, name: h.name, type: typeOf(h), change: market.bySymbol[h.symbol]?.d1 ?? null, profitPct: h.pct, profitText: withIls(h.profit), about: [ABOUT[h.symbol], statuses[h.symbol] && `${(statuses[h.symbol].key === "dup" ? ["⛔", "כפילות"] : STATUS[statuses[h.symbol].key]).join(" ")}: ${why(h.symbol)}`].filter(Boolean).join(" · "), value: h.value, pct: (h.value / total) * 100, valueText: withIls(h.value) })),
       };
     }),
-    ...(folio.rows.some((h) => !h.bucket)
-      ? [{
-          key: "other", name: "אחר", color: "#5f6f77", value: folio.rows.filter((h) => !h.bucket).reduce((t, h) => t + h.value, 0), target: null,
-          rows: folio.rows.filter((h) => !h.bucket).map((h) => ({ symbol: h.symbol, name: h.name, value: h.value, pct: (h.value / total) * 100, valueText: withIls(h.value) })),
-        }].map((g) => ({ ...g, pct: (g.value / total) * 100, valueText: withIls(g.value) }))
-      : []),
+    ...newGroups,
     { key: "cash", name: "מזומן לא מושקע", color: CASH_COLOR, value: Math.max(0, folio.cash), pct: (Math.max(0, folio.cash) / total) * 100, target: null, valueText: withIls(folio.cash), rows: [{ symbol: "מזומן לא מושקע", name: "", value: Math.max(0, folio.cash), pct: (Math.max(0, folio.cash) / total) * 100, valueText: withIls(folio.cash) }] },
   ];
   // The stock catcher fused with the split: each caught stock under its portfolio theme, the themes short of their
@@ -241,9 +260,11 @@ export default async function Invest({ searchParams }) {
   const fused = [];
   for (const c of catcher) {
     const g = c.bucket ? gapOf[c.bucket] : null;
-    const key = g ? c.bucket : "outside";
+    const newName = (c.theme || "").replace(/^שוק רחב · /, "") || "אחר";
+    const key = g ? c.bucket : `new:${newName}`;
+    const have = g ? null : groups.find((x) => x.key === key);
     let row = fused.find((f) => f.key === key);
-    if (!row) fused.push((row = { key, g, gap: g ? g.target - g.pct : null, over: g ? g.pct >= g.target : false, picks: [] }));
+    if (!row) fused.push((row = { key, g, newName, have: have?.pct ?? 0, gap: g ? g.target - g.pct : null, over: g ? g.pct >= g.target : false, picks: [] }));
     row.picks.push(c);
   }
   // Selling, fused: per holding, every reason to sell now (a live break below the indicator's exit line, the nightly
@@ -268,7 +289,7 @@ export default async function Invest({ searchParams }) {
     if (line) exitLines.push({ symbol: h.symbol, price, line: line.exitBelow, down: line.dir === -1, gap: price ? (100 * (price - line.exitBelow)) / price : null });
   }
   exitLines.sort((a, b) => (a.down ? -1 : 0) - (b.down ? -1 : 0) || (a.gap ?? 99) - (b.gap ?? 99));
-  const groupRank = (f) => (f.key === "outside" ? 1 : f.over ? 2 : 0);
+  const groupRank = (f) => (f.key.startsWith("new:") ? 1 : f.over ? 2 : 0);
   fused.sort((a, b) => groupRank(a) - groupRank(b) || (b.gap ?? 0) - (a.gap ?? 0));
 
   // The details under a clicked row (components/Details.js).
@@ -549,7 +570,7 @@ export default async function Invest({ searchParams }) {
           {fused.length > 0 && (
             <div className="extra-box" style={{ marginTop: 12 }}>
               <h2 style={{ margin: 0 }}>
-                🎯 מה לוכד המניות תפס, לפי התחומים בתיק{" "}
+                🎯 מניות שבנקודת כניסה עכשיו, לפי התחומים{" "}
                 <Info text="היתוך של הלוכד עם חלוקת התיק: כל מניה שנתפסה (הזדמנות מהמחקר, קנייה בסגירה או פריצה בלייב) משויכת לתחום שלה בתיק. קודם התחומים שחסר בהם כסף מול היעד, ואז מניות מחוץ לתחומי התיק, ותחום שכבר מעל היעד לא מקבל כסף חדש, כמו בחלוקה. זה אותו מזומן: החלוקה למעלה בונה את התיק לטווח ארוך, והלוכד הוא עסקה לשבועות עד חודשים עם סטופ ושלושה יעדים. הכמות מסכנת 1% מהחשבון עד הסטופ ולא יותר מהמזומן." />
               </h2>
               <div className="table-scroll">
@@ -565,7 +586,12 @@ export default async function Invest({ searchParams }) {
                               <span className="label">יש {f.g.pct.toFixed(1)}% מתוך יעד {f.g.target.toFixed(0)}%</span>{" "}
                               {f.over ? <b className="neg">מעל היעד: לא מוסיפים</b> : <b className="pos">חסר {f.gap.toFixed(1)}%</b>}
                             </>
-                          ) : <b>מחוץ לתחומי התיק</b>}
+                          ) : (
+                            <>
+                              <span className="tag" style={{ marginInlineStart: 0 }}>🆕 תחום חדש: {f.newName}</span>{" "}
+                              <span className="label">{f.have > 0 ? `יש לך ${f.have.toFixed(1)}% בתחום הזה` : "עוד אין לך מניות בתחום הזה"} · בלי יעד בחלוקה</span>
+                            </>
+                          )}
                         </td>
                       </tr>,
                       ...f.picks.map((c) => (

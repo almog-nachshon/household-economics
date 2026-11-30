@@ -356,6 +356,7 @@ model CatcherRun {
   scanned   Int
   problem   String   @default("")
   watch     String   @default("[]") // JSON: tomorrow's live watch list [{symbol, theme, trigger, stop, ema200, atr, ...}]
+  states    String   @default("{}") // JSON: the indicator's state of each candidate and holding {symbol: {dir, signal, trigger, ...}}
 }
 
 model CatcherSignal {
