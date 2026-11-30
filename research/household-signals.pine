@@ -172,6 +172,9 @@ if barstate.islast and showTable
         nextBuy = price(hi) + (buyAboveTrend and close < trend ? ui(" and above the yellow line", " וגם מעל הקו הצהוב") : "")
         row(6, ui("Buy if a candle closes above", "קנייה אם נר נסגר מעל"), nextBuy, UP)
         row(7, ui("TP1 / TP2 / TP3 · SL", "TP1 / TP2 / TP3 · SL"), "—")
-    row(8, ui("Tested accuracy (2019-2026)", "דיוק בבדיקה (2019-2026)"), ui("BUY 56% vs 54% any day", "קנייה 56% מול 54% בכל יום"), #9fb0c8)
+    // What the coin-flip test found on this timeframe (docs/indicator-test.md): daily is the only one with an edge.
+    tf = timeframe.in_seconds()
+    tested = tf == 86400 ? ui("Daily: BUY 56% vs 54% any day", "יומי: קנייה 56% מול 54% בכל יום") : tf >= 3600 and tf < 86400 ? ui("1h: no steady edge (coin flip). Decide on the daily", "שעה: אין יתרון עקבי (מטבע). להחליט ביומי") : tf < 3600 ? ui("Under 1h: unreliable, costs eat it. Decide on the daily", "מתחת לשעה: לא אמין, עמלות אוכלות. להחליט ביומי") : ui("Not tested on this timeframe", "לא נבדק בטווח הזה")
+    row(8, ui("Tested on this timeframe", "בבדיקה בטווח הזה"), tested, tf == 86400 ? #9fb0c8 : #fbbf24)
     row(9, ui("Colors", "צבעים"), ui("turquoise = up · pink = down · yellow = EMA " , "טורקיז = עלייה · ורוד = ירידה · צהוב = EMA ") + str.tostring(trendLen), #9fb0c8)
     row(10, ui("Dashed lines", "קווים מקווקווים"), ui("support (turquoise) · resistance (pink)", "תמיכה (טורקיז) · התנגדות (ורוד)"), #9fb0c8)

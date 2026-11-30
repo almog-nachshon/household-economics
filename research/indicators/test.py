@@ -8,8 +8,10 @@ import numpy as np
 import pandas as pd
 
 DATA, OUT = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else None)
-px = pickle.load(open(os.path.join(DATA, "prices.pkl"), "rb"))["px"]
-SPLIT = pd.Timestamp("2019-01-01")
+# PRICES / SPLIT / LABEL pick another timeframe (fetch_intraday.py); the default is the daily test.
+px = pickle.load(open(os.path.join(DATA, os.environ.get("PRICES", "prices.pkl")), "rb"))["px"]
+SPLIT = pd.Timestamp(os.environ.get("SPLIT", "2019-01-01"))
+LABEL = os.environ.get("LABEL", "יומי")
 H = 20
 
 def rma(x, n):
@@ -220,10 +222,12 @@ def holding(c, buy, sell, dates, start, end):
     return out
 
 prep = {}
+ATRPCT = []
 for s, d in px.items():
     d = d[d.index >= "2010-01-01"]
     if len(d) < 400: continue
     h, l, c, v = (d[k].to_numpy(float) for k in "hlcv")
+    ATRPCT.append(float(np.nanmedian(atr(h, l, c, 14) / c)))
     v = np.nan_to_num(v)
     prep[s] = (h, l, c, v, atr(h, l, c, 14), d.index)
 
@@ -249,6 +253,7 @@ def score(fn, params, period):
                 sell=x.mean() if len(x) else float("nan"), sbase=q0, sedge=(x.mean() - q0) if len(x) else float("nan"), zs=zs,
                 trades=len(t), avg=t.mean() if len(t) else float("nan"), winp=(t > 0).mean() if len(t) else float("nan"))
 
+print("median ATR %.3f%% of the price" % (100 * float(np.median(ATRPCT))))
 TRAIN = (pd.Timestamp("2010-01-01"), SPLIT); TEST = (SPLIT, pd.Timestamp("2030-01-01"))
 rows = []
 ONLY = os.environ.get("ONLY")
