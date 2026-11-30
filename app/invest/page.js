@@ -269,7 +269,6 @@ export default async function Invest({ searchParams }) {
         </div>
         <div className={styles.tools}>
         <a className="button" href="/invest/catcher">🎯 לוכד המניות</a>
-        <a className="button" href="/invest/opportunities">הזדמנויות LONG ו־SHORT</a>
         <a className={styles.jump} href="#folio">החזקות</a>
         <a className={styles.jump} href="#cash">תוכנית השקעה</a>
         {ibkrEnabled() && (
