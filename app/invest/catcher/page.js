@@ -30,7 +30,7 @@ function Where({ s }) {
   );
 }
 
-export default async function CatcherPage({ searchParams }) {
+export default async function CatcherPage() {
   const run = await db.catcherRun.findFirst({ orderBy: { at: "desc" } });
   const today = run ? (await db.catcherSignal.findMany({ where: { date: run.date } })).map(parse) : [];
   const earlier = run ? (await db.catcherSignal.findMany({ where: { kind: "buy", date: { lt: run.date } }, orderBy: { date: "desc" }, take: 30 })).map(parse) : [];
@@ -53,10 +53,9 @@ export default async function CatcherPage({ searchParams }) {
   // ideas whose entry is now.
   const planned = [...buys, ...live, ...ideas.filter((s) => s.d.plan)];
   const [acct, broker] = await Promise.all([accountUsd().catch(() => ({ account: null, cash: null })), brokerState().catch(() => null)]);
-  // The IBKR report is end of day (synced at 09:00), so today's buys are not in its cash yet: ?cash= overrides it.
-  const typedCash = Number(searchParams?.cash);
-  const cashNow = Number.isFinite(typedCash) && typedCash >= 0 && searchParams?.cash !== "" && searchParams?.cash != null ? typedCash : acct.cash;
-  const cashDay = broker?.asOf ? new Date(broker.asOf).toISOString().slice(0, 10).split("-").reverse().join("/") : null;
+  // The IBKR statement plus today's fills, refreshed every hour by the server's cron (/api/cron/ibkr?quick=1).
+  const cashNow = acct.cash;
+  const synced = broker?.fetchedAt ? new Date(broker.fetchedAt).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null;
   const heldNow = new Set((broker?.positions ?? []).map((p) => p.symbol));
   const symbols = [...new Set(planned.map((s) => s.symbol))];
   const prices = Object.fromEntries(await Promise.all(symbols.map(async (sym) => [sym, await lastPrice(sym).catch(() => null)])));
@@ -77,13 +76,10 @@ export default async function CatcherPage({ searchParams }) {
         {telegramEnabled() ? " התראות טלגרם: פעילות." : " התראות טלגרם: כבויות (חסר TELEGRAM_BOT_TOKEN ו-TELEGRAM_CHAT_ID)."}
       </p>
 
-      <form method="get" className="card" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <div className="card" style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
         <b>💵 מזומן פנוי לקנייה: ${n(cashNow, 0)}</b>
-        <span className="label">{cashNow === acct.cash ? `מהדוח של אינטראקטיב (סוף יום ${cashDay ?? "—"}), בלי הקניות של היום.` : "הזנת ידנית."} כל הכמויות בדף מחושבות לפיו.</span>
-        <input name="cash" type="number" min="0" step="1" placeholder="המזומן עכשיו ($)" defaultValue={cashNow === acct.cash ? "" : cashNow} style={{ width: 150 }} />
-        <button type="submit">עדכן</button>
-        <span className="label">המספר נמצא באינטראקטיב או ב-TradingView תחת Cash.</span>
-      </form>
+        <span className="label">מאינטראקטיב כולל הקניות של היום, עודכן {synced ?? "—"} (מתעדכן לבד כל שעה). כל הכמויות בדף מחושבות לפיו ולפי המחיר עכשיו.</span>
+      </div>
 
       <section className="card">
         <h2>💡 הזדמנויות חדשות מהמחקר{ideaDay ? ` · ${ideaDay}` : ""} ({ideas.filter((s) => s.d.verdict === "buy").length})</h2>
