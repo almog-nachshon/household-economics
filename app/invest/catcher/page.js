@@ -43,6 +43,8 @@ export default async function CatcherPage() {
   const watch = run ? JSON.parse(run.watch ?? "[]") : [];
   const liveDay = (await db.catcherSignal.findFirst({ where: { kind: "live" }, orderBy: { date: "desc" } }))?.date;
   const live = liveDay ? (await db.catcherSignal.findMany({ where: { kind: "live", date: liveDay }, orderBy: { createdAt: "desc" } })).map(parse) : [];
+  const ideaDay = (await db.catcherSignal.findFirst({ where: { kind: "idea" }, orderBy: { date: "desc" } }))?.date;
+  const ideas = ideaDay ? (await db.catcherSignal.findMany({ where: { kind: "idea", date: ideaDay } })).map(parse).sort((a, b) => (a.d.verdict === "buy" ? 0 : 1) - (b.d.verdict === "buy" ? 0 : 1) || b.d.score - a.d.score) : [];
   const timeIl = (iso) => new Date(iso).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit" });
 
   return (
@@ -55,6 +57,30 @@ export default async function CatcherPage() {
         {run?.problem ? ` ⚠️ ${run.problem}` : ""}
         {telegramEnabled() ? " התראות טלגרם: פעילות." : " התראות טלגרם: כבויות (חסר TELEGRAM_BOT_TOKEN ו-TELEGRAM_CHAT_ID)."}
       </p>
+
+      <section className="card">
+        <h2>💡 הזדמנויות חדשות מהמחקר{ideaDay ? ` · ${ideaDay}` : ""} ({ideas.filter((s) => s.d.verdict === "buy").length})</h2>
+        {ideas.length ? (
+          <div className="table-scroll">
+            <table>
+              <thead><tr><th>נייר</th><th>מחקר</th><th>למה</th><th>טווח</th><th>מתי נכנסים</th><th>3 חודשים</th></tr></thead>
+              <tbody>
+                {ideas.map((s) => (
+                  <tr key={s.symbol} style={s.d.verdict === "buy" ? undefined : { opacity: 0.6 }}>
+                    <td><a href={tv(s.symbol)} target="_blank" rel="noreferrer"><b>{s.symbol}</b></a> {s.d.theme && <span className="tag">{s.d.theme}</span>}<div className="label">{s.d.name}</div></td>
+                    <td>{verdict[s.d.verdict] ?? "—"}<div className="label">ציון {n(s.d.score)} · ביטחון {s.d.confidence}/5</div></td>
+                    <td>{s.d.summary}{s.d.thesis && <div className="label">{s.d.thesis}</div>}{s.d.risks && <div className="label">סיכון: {s.d.risks}</div>}</td>
+                    <td>{s.d.horizon || "—"}</td>
+                    <td className={s.d.advice?.kind === "now" ? "pos" : undefined}>{s.d.advice?.text ?? "—"}{s.d.plan && <div className="label">SL {n(s.d.plan.stop)} · TP1 {n(s.d.plan.tp1)} · TP2 {n(s.d.plan.tp2)} · TP3 {n(s.d.plan.tp3)}</div>}</td>
+                    <td className={s.d.ret63 >= 0 ? "pos" : "neg"}>{pct(s.d.ret63)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p className="label">עוד לא היה חיפוש הזדמנויות.</p>}
+        <p className="label">כל יום מסחר ב-15:30 (שעה לפני הפתיחה בוול סטריט) מחקר בענן מחפש מניות חדשות להחזקה של שבועות עד כמה חודשים, מחוץ להחזקות ולמועמדות, בודק כל אחת ב-8 מקורות ובאותו כלל ציון כמו מחקר הבוקר. ״מתי נכנסים״ לפי האינדיקטור: יש יתרון רק ביום האיתות, אז מניה שעוד לא פרצה נכנסת למעקב בלייב.</p>
+      </section>
 
       <section className="card">
         <h2>🔴 בלייב{liveDay ? ` · ${liveDay}` : ""} ({live.length})</h2>
