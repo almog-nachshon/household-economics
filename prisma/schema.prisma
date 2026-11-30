@@ -345,3 +345,28 @@ model OpportunityReport {
 
   @@index([researchDate])
 }
+
+// The stock catcher (lib/catcher-run.js, /invest/catcher): one row per daily scan after the US close, with the theme
+// ranking, and one row per symbol per scan date for every BUY, SELL (held only) and near-BUY it found.
+model CatcherRun {
+  id        Int      @id @default(autoincrement())
+  at        DateTime @default(now())
+  date      String   // the market date of the candles
+  themes    String   // JSON: [{key, name, etf, median, relative, breadth, rising}]
+  scanned   Int
+  problem   String   @default("")
+}
+
+model CatcherSignal {
+  id         Int       @id @default(autoincrement())
+  date       String    // the market date of the signal candle
+  symbol     String
+  kind       String    // buy | sell | strongSell | near
+  theme      String    @default("")
+  data       String    // JSON: close, ema200, atr, trigger, plan {entry, stop, tp1-3}, size {shares, amount}, ret63
+  notifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([date, symbol, kind])
+  @@index([date])
+}

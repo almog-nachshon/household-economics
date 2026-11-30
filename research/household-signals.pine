@@ -151,30 +151,50 @@ dirText(int d) => d == 1 ? ui("Up ▲", "עולה ▲") : d == -1 ? ui("Down ▼
 dirColor(int d) => d == 1 ? UP : d == -1 ? DOWN : #9aa4b2
 [diPlus, diMinus, adx] = ta.dmi(14, 14)
 
-var table t = table.new(position.top_right, 2, 11, bgcolor = color.new(#131a2a, 5), border_width = 1, border_color = #26324a)
+// ---- the status table: what to do now, the position, and what each color means ----
+var table t = table.new(position.top_right, 2, 18, bgcolor = color.new(#131a2a, 5), border_width = 1, border_color = #26324a)
 row(int r, string k, string v, color tint = color.white) =>
     table.cell(t, hebrew ? 1 : 0, r, k, text_color = #9fb0c8, text_size = size.small, text_halign = hebrew ? text.align_right : text.align_left)
     table.cell(t, hebrew ? 0 : 1, r, v, text_color = tint, text_size = size.small, text_halign = hebrew ? text.align_left : text.align_right)
+swatch(int r, string mark, color tint, string name) =>
+    table.cell(t, hebrew ? 1 : 0, r, mark, text_color = tint, text_size = size.small)
+    table.cell(t, hebrew ? 0 : 1, r, name, text_color = #d1d4dc, text_size = size.small, text_halign = hebrew ? text.align_right : text.align_left)
+
+// The decision follows the last closed candle: a BUY or SELL that closed there (or is forming live now) says buy or
+// sell; otherwise wait, split into "holding" (an open BUY) and "no position". Entering in the middle of a rise was
+// tested and has no edge (research/indicators/midtrend.py), so a rise without a fresh BUY is still "wait".
+live = barstate.isrealtime and not barstate.isconfirmed
+nowBuy = buy or (live and buy[1])
+nowSell = sell or (live and sell[1])
+holding = dir == 1 and not na(entry)
+action = nowBuy ? ui("BUY", "לקנות") : nowSell ? ui("SELL", "למכור") : ui("WAIT", "להמתין")
+actionNote = nowBuy ? ui("a fresh breakout above the yellow line", "פריצה טרייה מעל הקו הצהוב") : nowSell ? (strongSell or (live and strongSell[1]) ? ui("strong: below the yellow line too", "חזקה: גם מתחת לקו הצהוב") : ui("a close under the 20-candle low", "סגירה מתחת לשפל 20 הנרות")) : holding ? ui("in a trade: hold above the stop", "בעסקה: מחזיקים מעל הסטופ") : ui("no position: wait for the next BUY", "בלי פוזיציה: מחכים לקנייה הבאה")
+actionColor = nowBuy ? UP : nowSell ? #ff1744 : #fbbf24
 
 if barstate.islast and showTable
-    row(0, ui("Direction · ", "כיוון · ") + timeframe.period, dirText(dir), dirColor(dir))
-    row(1, ui("Daily / weekly", "יומי / שבועי"), (intraday ? dirText(dayDir) : "—") + "  ·  " + dirText(weekDir), dirColor(weekDir))
-    row(2, ui("Long trend (yellow)", "מגמה ארוכה (הקו הצהוב)"), close > trend ? ui("Above", "מעל") : ui("Below", "מתחת"), close > trend ? UP : DOWN)
-    strength = adx >= 25 ? ui("strong", "חזקה") : adx >= 18 ? ui("moderate", "בינונית") : ui("weak / sideways", "חלשה / דשדוש")
-    row(3, ui("Trend strength (ADX)", "עוצמת מגמה (ADX)"), str.tostring(adx, "#") + " · " + strength, adx >= 25 ? color.white : #9fb0c8)
-    row(4, ui("Last signal", "איתות אחרון"), na(lastSignal) ? "—" : lastSignal + " " + price(lastPrice), na(lastSignal) ? color.white : str.contains(lastSignal, "BUY") or str.contains(lastSignal, "קנייה") ? UP : DOWN)
-    row(5, ui("When", "מתי (ישראל)"), na(lastTime) ? "—" : str.format_time(lastTime, "dd/MM/yy HH:mm", "Asia/Jerusalem"))
+    table.cell(t, hebrew ? 1 : 0, 0, ui("What to do now · ", "מה עושים עכשיו · ") + timeframe.period, text_color = #9fb0c8, text_size = size.small, text_halign = hebrew ? text.align_right : text.align_left)
+    table.cell(t, hebrew ? 0 : 1, 0, action, bgcolor = color.new(actionColor, 10), text_color = nowSell ? color.white : #0b1220, text_size = size.large)
+    row(1, ui("Why", "למה"), actionNote, actionColor)
+    row(2, ui("Entry price", "מחיר כניסה"), holding or nowBuy ? price(entry) + (na(lastTime) ? "" : "  ·  " + str.format_time(lastTime, "dd/MM/yy", "Asia/Jerusalem")) : "—", UP)
     if dir == 1
-        row(6, ui("Exit if a candle closes below", "יציאה אם נר נסגר מתחת ל-"), price(lo) + "  (" + pct(100 * (lo / close - 1)) + ")", DOWN)
-        // An uptrend that turned while under the yellow line gave no BUY, so there is no trade plan: say so.
-        row(7, ui("TP1 / TP2 / TP3 · SL", "TP1 / TP2 / TP3 · SL"), na(entry) ? ui("No BUY in this rise (it turned below the yellow line): wait for the next BUY", "אין קנייה בעלייה הזו (התהפכה מתחת לקו הצהוב): מחכים לקנייה הבאה") : price(2 * entry - stop) + " / " + price(target) + " / " + price(4 * entry - 3 * stop) + " · " + price(stop), na(entry) ? #fbbf24 : color.white)
+        row(3, ui("Exit if a candle closes below", "מחיר יציאה (סגירה מתחת ל-)"), price(lo) + "  (" + pct(100 * (lo / close - 1)) + ")", DOWN)
     else
-        nextBuy = price(hi) + (buyAboveTrend and close < trend ? ui(" and above the yellow line", " וגם מעל הקו הצהוב") : "")
-        row(6, ui("Buy if a candle closes above", "קנייה אם נר נסגר מעל"), nextBuy, UP)
-        row(7, ui("TP1 / TP2 / TP3 · SL", "TP1 / TP2 / TP3 · SL"), "—")
+        row(3, ui("Buy if a candle closes above", "קנייה אם נר נסגר מעל"), price(hi) + (buyAboveTrend and close < trend ? ui(" and above the yellow line", " וגם מעל הקו הצהוב") : ""), UP)
+    row(4, "TP1 / TP2 / TP3", holding or nowBuy ? price(2 * entry - stop) + " / " + price(target) + " / " + price(4 * entry - 3 * stop) : dir == 1 ? ui("no BUY in this rise (turned below the yellow line)", "אין קנייה בעלייה הזו (התהפכה מתחת לקו הצהוב)") : "—", dir == 1 and not holding ? #fbbf24 : GREEN)
+    row(5, ui("Profit since entry", "רווח מאז הכניסה"), holding ? pct(100 * (close / entry - 1)) : "—", holding and close >= entry ? UP : DOWN)
+    row(6, ui("Last signal", "איתות אחרון"), na(lastSignal) ? "—" : lastSignal + " " + price(lastPrice) + "  ·  " + str.format_time(lastTime, "dd/MM/yy HH:mm", "Asia/Jerusalem"), na(lastSignal) ? color.white : str.contains(lastSignal, "BUY") or str.contains(lastSignal, "קנייה") ? UP : DOWN)
+    row(7, ui("Direction · now / daily / weekly", "כיוון · עכשיו / יומי / שבועי"), dirText(dir) + "  ·  " + (intraday ? dirText(dayDir) : "—") + "  ·  " + dirText(weekDir), dirColor(dir))
+    strength = adx >= 25 ? ui("strong", "חזקה") : adx >= 18 ? ui("moderate", "בינונית") : ui("weak / sideways", "חלשה / דשדוש")
+    row(8, ui("Yellow line · trend strength", "הקו הצהוב · עוצמת מגמה"), (close > trend ? ui("above", "מעל") : ui("below", "מתחת")) + "  ·  ADX " + str.tostring(adx, "#") + " " + strength, close > trend ? UP : DOWN)
     // What the coin-flip test found on this timeframe (docs/indicator-test.md): daily is the only one with an edge.
     tf = timeframe.in_seconds()
     tested = tf == 86400 ? ui("Daily: BUY 56% vs 54% any day", "יומי: קנייה 56% מול 54% בכל יום") : tf >= 3600 and tf < 86400 ? ui("1h: no steady edge (coin flip). Decide on the daily", "שעה: אין יתרון עקבי (מטבע). להחליט ביומי") : tf < 3600 ? ui("Under 1h: unreliable, costs eat it. Decide on the daily", "מתחת לשעה: לא אמין, עמלות אוכלות. להחליט ביומי") : ui("Not tested on this timeframe", "לא נבדק בטווח הזה")
-    row(8, ui("Tested on this timeframe", "בבדיקה בטווח הזה"), tested, tf == 86400 ? #9fb0c8 : #fbbf24)
-    row(9, ui("Colors", "צבעים"), ui("turquoise = up · pink = down · yellow = EMA " , "טורקיז = עלייה · ורוד = ירידה · צהוב = EMA ") + str.tostring(trendLen), #9fb0c8)
-    row(10, ui("Dashed lines", "קווים מקווקווים"), ui("support (turquoise) · resistance (pink)", "תמיכה (טורקיז) · התנגדות (ורוד)"), #9fb0c8)
+    row(9, ui("Tested on this timeframe", "בבדיקה בטווח הזה"), tested, tf == 86400 ? #9fb0c8 : #fbbf24)
+    row(10, ui("Colors", "מקרא צבעים"), "", #9fb0c8)
+    swatch(11, "━━", UP, ui("trail in a rise = the exit line", "קו בעלייה = קו היציאה"))
+    swatch(12, "━━", DOWN, ui("trail in a fall = the line to break for a BUY", "קו בירידה = הקו לפריצה לקנייה"))
+    swatch(13, "━━", TREND, ui("yellow = long trend (EMA ", "צהוב = מגמה ארוכה (EMA ") + str.tostring(trendLen) + ")")
+    swatch(14, "███", GREEN, ui("profit zone up to TP3", "אזור רווח עד TP3"))
+    swatch(15, "███", #f23645, ui("risk zone down to the SL", "אזור סיכון עד ה-SL"))
+    swatch(16, "▶", #2962ff, ui("blue tag = entry price", "תגית כחולה = מחיר הכניסה"))
+    swatch(17, "╍╍", #9fb0c8, ui("dashed: support (turquoise), resistance (pink)", "מקווקו: תמיכה (טורקיז), התנגדות (ורוד)"))

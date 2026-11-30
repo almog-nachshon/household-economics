@@ -8,7 +8,7 @@
     "start": "prisma db push --skip-generate && next start",
     "seed": "node prisma/seed.mjs",
     "market:worker": "node scripts/market-opportunity-worker.mjs",
-    "test": "node --test lib/engine.test.mjs lib/maps.test.mjs lib/research.test.mjs lib/valuation.test.mjs lib/finnhub.test.mjs lib/opportunity-report.test.mjs lib/opportunities.test.mjs lib/market-opportunity.test.mjs lib/chart-signals.test.mjs lib/research-daily.test.mjs",
+    "test": "node --test lib/engine.test.mjs lib/maps.test.mjs lib/research.test.mjs lib/valuation.test.mjs lib/finnhub.test.mjs lib/opportunity-report.test.mjs lib/opportunities.test.mjs lib/market-opportunity.test.mjs lib/chart-signals.test.mjs lib/research-daily.test.mjs lib/catcher.test.mjs",
     "auth:setup": "node scripts/auth-setup.mjs"
   },
   "dependencies": {
