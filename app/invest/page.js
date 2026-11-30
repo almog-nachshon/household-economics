@@ -32,6 +32,8 @@ import { TechTag } from "@/components/TechPanel";
 import { duplicateOf, lookThrough, HEAVY, FUNDS } from "@/lib/overlap";
 import { exposureRings, exposureRanking } from "@/lib/maps";
 import { ExposureMap } from "@/components/Charts";
+import { catcherPicks } from "@/lib/catcher-picks";
+import OrderPlan from "@/components/OrderPlan";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 600;
@@ -177,7 +179,12 @@ export default async function Invest({ searchParams }) {
         ? { ...st, key: "wait", timing: [...(st.timing ?? []), `כבר ${Math.round(hv.pct)}% מהחשבון בפועל, כולל מה שיש ממנה בתוך הקרנות: לא מוסיפים`] }
         : st;
   }
-  const why = (s) => statuses[s]?.dup?.reason ?? statuses[s]?.timing?.join(" · ") ?? research[s]?.summary ?? signals[s]?.reasons?.[0] ?? "";
+  // With a ChatGPT research too, the status is the 50/50 average (lib/research-mix.js); the text is Claude's, so the
+  // two scores lead it, or a "wait" text would sit under a "buy" status.
+  const mix = (s) => (research[s]?.gpt ? `ממוצע ${research[s].score.toFixed(2)} (Claude ${research[s].claude.score.toFixed(2)}, ChatGPT ${research[s].gpt.score.toFixed(2)}): ` : "");
+  const why = (s) => statuses[s]?.dup?.reason ?? statuses[s]?.timing?.join(" · ") ?? (research[s]?.summary ? mix(s) + research[s].summary : null) ?? signals[s]?.reasons?.[0] ?? "";
+  // The stock catcher's trades that can be entered now, with the same cash (lib/catcher-picks.js).
+  const catcher = folio.broker ? await catcherPicks().catch(() => []) : [];
   // The same, in one short line for the lists of holdings, where the full duplicate reason would repeat row after row.
   const whyShort = (s) => (statuses[s]?.dup ? `${Math.round(statuses[s].dup.inSp500)}% מהקרן במניות S&P 500` : why(s));
   // How much more (ILS) each single stock may take before it is HEAVY% of the account, counting the funds' share of it.
@@ -226,6 +233,20 @@ export default async function Invest({ searchParams }) {
       : []),
     { key: "cash", name: "מזומן לא מושקע", color: CASH_COLOR, value: Math.max(0, folio.cash), pct: (Math.max(0, folio.cash) / total) * 100, target: null, valueText: withIls(folio.cash), rows: [{ symbol: "מזומן לא מושקע", name: "", value: Math.max(0, folio.cash), pct: (Math.max(0, folio.cash) / total) * 100, valueText: withIls(folio.cash) }] },
   ];
+  // The stock catcher fused with the split: each caught stock under its portfolio theme, the themes short of their
+  // target first (largest gap first), then stocks outside the portfolio's themes, and last the themes already over
+  // target, which get no new money (the same rule as planCash).
+  const gapOf = Object.fromEntries(groups.filter((g) => g.target != null && BUCKETS.some((b) => b.key === g.key)).map((g) => [g.key, { pct: g.pct, target: g.target, name: g.name, color: g.color, ink: g.ink }]));
+  const fused = [];
+  for (const c of catcher) {
+    const g = c.bucket ? gapOf[c.bucket] : null;
+    const key = g ? c.bucket : "outside";
+    let row = fused.find((f) => f.key === key);
+    if (!row) fused.push((row = { key, g, gap: g ? g.target - g.pct : null, over: g ? g.pct >= g.target : false, picks: [] }));
+    row.picks.push(c);
+  }
+  const groupRank = (f) => (f.key === "outside" ? 1 : f.over ? 2 : 0);
+  fused.sort((a, b) => groupRank(a) - groupRank(b) || (b.gap ?? 0) - (a.gap ?? 0));
 
   // The details under a clicked row (components/Details.js).
   const detailsFor = (s, h) => {
@@ -469,6 +490,43 @@ export default async function Invest({ searchParams }) {
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+          {fused.length > 0 && (
+            <div className="extra-box" style={{ marginTop: 12 }}>
+              <h2 style={{ margin: 0 }}>
+                🎯 מה לוכד המניות תפס, לפי התחומים בתיק{" "}
+                <Info text="היתוך של הלוכד עם חלוקת התיק: כל מניה שנתפסה (הזדמנות מהמחקר, קנייה בסגירה או פריצה בלייב) משויכת לתחום שלה בתיק. קודם התחומים שחסר בהם כסף מול היעד, ואז מניות מחוץ לתחומי התיק, ותחום שכבר מעל היעד לא מקבל כסף חדש, כמו בחלוקה. זה אותו מזומן: החלוקה למעלה בונה את התיק לטווח ארוך, והלוכד הוא עסקה לשבועות עד חודשים עם סטופ ושלושה יעדים. הכמות מסכנת 1% מהחשבון עד הסטופ ולא יותר מהמזומן." />
+              </h2>
+              <div className="table-scroll">
+                <table className="compact">
+                  <thead><tr><th>נייר</th><th>מקור</th><th>מחקר</th><th>איך נכנסים</th></tr></thead>
+                  <tbody>
+                    {fused.map((f) => [
+                      <tr key={`h-${f.key}`}>
+                        <td colSpan={4} style={{ background: "var(--soft, transparent)" }}>
+                          {f.g ? (
+                            <>
+                              <span className="tag" style={{ background: f.g.color, color: f.g.ink, marginInlineStart: 0 }}>{f.g.name}</span>{" "}
+                              <span className="label">יש {f.g.pct.toFixed(1)}% מתוך יעד {f.g.target.toFixed(0)}%</span>{" "}
+                              {f.over ? <b className="neg">מעל היעד: לא מוסיפים</b> : <b className="pos">חסר {f.gap.toFixed(1)}%</b>}
+                            </>
+                          ) : <b>מחוץ לתחומי התיק</b>}
+                        </td>
+                      </tr>,
+                      ...f.picks.map((c) => (
+                        <tr key={c.symbol} style={f.over ? { opacity: 0.55 } : undefined}>
+                          <td><b>{c.symbol}</b> {c.theme && <span className="tag">{c.theme}</span>}<div className="label">{c.name}</div></td>
+                          <td className="label">{c.kind === "idea" ? "💡 הזדמנות מהמחקר" : c.kind === "live" ? "🔴 פריצה בלייב" : "▲ קנייה בסגירה"}</td>
+                          <td><StatusTag st={c.verdict ? { key: c.verdict, research: true } : null} /></td>
+                          <td>{f.over ? <span className="label">התחום כבר מעל היעד</span> : <OrderPlan order={c.order} price={c.price} />}</td>
+                        </tr>
+                      )),
+                    ])}
+                  </tbody>
+                </table>
+              </div>
+              <p className="label" style={{ marginBottom: 0 }}><a href="/invest/catcher">כל האיתותים בלוכד המניות ←</a></p>
             </div>
           )}
           {waiting.length > 0 && (
