@@ -36,6 +36,10 @@ export default async function CatcherPage() {
   const sells = today.filter((s) => s.kind === "sell" || s.kind === "strongSell");
   const near = today.filter((s) => s.kind === "near").sort((a, b) => a.d.distance - b.d.distance);
   const verdict = { buy: "🟢 לקנות", wait: "🟡 לחכות", sell: "🔴 למכור" };
+  const watch = run ? JSON.parse(run.watch ?? "[]") : [];
+  const liveDay = (await db.catcherSignal.findFirst({ where: { kind: "live" }, orderBy: { date: "desc" } }))?.date;
+  const live = liveDay ? (await db.catcherSignal.findMany({ where: { kind: "live", date: liveDay }, orderBy: { createdAt: "desc" } })).map(parse) : [];
+  const timeIl = (iso) => new Date(iso).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit" });
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
@@ -46,6 +50,32 @@ export default async function CatcherPage() {
         {run ? ` סריקה אחרונה: ${run.date} (${run.scanned} ניירות).` : " עוד לא הייתה סריקה."}
         {telegramEnabled() ? " התראות טלגרם: פעילות." : " התראות טלגרם: כבויות (חסר TELEGRAM_BOT_TOKEN ו-TELEGRAM_CHAT_ID)."}
       </p>
+
+      <section className="card">
+        <h2>🔴 בלייב{liveDay ? ` · ${liveDay}` : ""} ({live.length})</h2>
+        {live.length ? (
+          <div className="table-scroll">
+            <table>
+              <thead><tr><th>שעה</th><th>נייר</th><th>מחיר בפריצה</th><th>פרץ את</th><th>SL</th><th>TP1 / TP2 / TP3</th><th>כמות מוצעת</th><th>מחקר</th></tr></thead>
+              <tbody>
+                {live.map((s) => (
+                  <tr key={s.symbol}>
+                    <td>{timeIl(s.d.at)}</td>
+                    <td><a href={tv(s.symbol)} target="_blank" rel="noreferrer"><b>{s.symbol}</b></a> <Where s={s} /></td>
+                    <td>{n(s.d.price)}</td>
+                    <td>{n(s.d.trigger)}</td>
+                    <td className="neg">{n(s.d.plan?.stop)}</td>
+                    <td className="pos">{n(s.d.plan?.tp1)} / {n(s.d.plan?.tp2)} / {n(s.d.plan?.tp3)}</td>
+                    <td>{s.d.size?.shares ? `${s.d.size.shares} מניות ≈ $${n(s.d.size.amount, 0)}` : "—"}</td>
+                    <td>{verdict[research[s.symbol]] ?? "אין מחקר"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p className="label">עוד לא נתפסה פריצה. במעקב בזמן המסחר: {watch.length} מניות (בדיקה כל 5 דקות, 16:30-23:00).</p>}
+        <p className="label">מחיר שחצה בזמן המסחר את שיא 20 הימים מעל הקו הצהוב, כמו ה-BUY באינדיקטור על נר פתוח. הפריצה יכולה להיעלם עד הסגירה, והאישור הוא בסריקה של 23:40 (״קנייה היום״).</p>
+      </section>
 
       <section className="card">
         <h2>▲ קנייה היום ({buys.length})</h2>

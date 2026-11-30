@@ -355,13 +355,14 @@ model CatcherRun {
   themes    String   // JSON: [{key, name, etf, median, relative, breadth, rising}]
   scanned   Int
   problem   String   @default("")
+  watch     String   @default("[]") // JSON: tomorrow's live watch list [{symbol, theme, trigger, stop, ema200, atr, ...}]
 }
 
 model CatcherSignal {
   id         Int       @id @default(autoincrement())
   date       String    // the market date of the signal candle
   symbol     String
-  kind       String    // buy | sell | strongSell | near
+  kind       String    // buy | sell | strongSell | near | live (a breakout seen during the session)
   theme      String    @default("")
   data       String    // JSON: close, ema200, atr, trigger, plan {entry, stop, tp1-3}, size {shares, amount}, ret63
   notifiedAt DateTime?
