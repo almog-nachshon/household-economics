@@ -166,7 +166,8 @@ if barstate.islast and showTable
     row(5, ui("When", "מתי (ישראל)"), na(lastTime) ? "—" : str.format_time(lastTime, "dd/MM/yy HH:mm", "Asia/Jerusalem"))
     if dir == 1
         row(6, ui("Exit if a candle closes below", "יציאה אם נר נסגר מתחת ל-"), price(lo) + "  (" + pct(100 * (lo / close - 1)) + ")", DOWN)
-        row(7, ui("TP1 / TP2 / TP3 · SL", "TP1 / TP2 / TP3 · SL"), na(entry) ? "—" : price(2 * entry - stop) + " / " + price(target) + " / " + price(4 * entry - 3 * stop) + " · " + price(stop))
+        // An uptrend that turned while under the yellow line gave no BUY, so there is no trade plan: say so.
+        row(7, ui("TP1 / TP2 / TP3 · SL", "TP1 / TP2 / TP3 · SL"), na(entry) ? ui("No BUY in this rise (it turned below the yellow line): wait for the next BUY", "אין קנייה בעלייה הזו (התהפכה מתחת לקו הצהוב): מחכים לקנייה הבאה") : price(2 * entry - stop) + " / " + price(target) + " / " + price(4 * entry - 3 * stop) + " · " + price(stop), na(entry) ? #fbbf24 : color.white)
     else
         nextBuy = price(hi) + (buyAboveTrend and close < trend ? ui(" and above the yellow line", " וגם מעל הקו הצהוב") : "")
         row(6, ui("Buy if a candle closes above", "קנייה אם נר נסגר מעל"), nextBuy, UP)
