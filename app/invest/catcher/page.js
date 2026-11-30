@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { THEMES } from "@/lib/catcher-themes.mjs";
 import { telegramEnabled } from "@/lib/telegram";
-import { orderPlan } from "@/lib/catcher.mjs";
+import { orderPlan, tpOf } from "@/lib/catcher.mjs";
 import { accountUsd, lastPrice } from "@/lib/catcher-live";
 import { brokerState } from "@/lib/ibkr";
 import OrderPlan from "@/components/OrderPlan";
@@ -94,7 +94,7 @@ export default async function CatcherPage() {
                     <td>{verdict[s.d.verdict] ?? "—"}<div className="label">ציון {n(s.d.score)} · ביטחון {s.d.confidence}/5</div></td>
                     <td>{s.d.summary}{s.d.thesis && <div className="label">{s.d.thesis}</div>}{s.d.risks && <div className="label">סיכון: {s.d.risks}</div>}</td>
                     <td>{s.d.horizon || "—"}</td>
-                    <td className={s.d.advice?.kind === "now" ? "pos" : undefined}>{s.d.advice?.text ?? "—"}{s.d.plan && <div className="label">SL {n(s.d.plan.stop)} · TP1 {n(s.d.plan.tp1)} · TP2 {n(s.d.plan.tp2)} · TP3 {n(s.d.plan.tp3)}</div>}{s.d.plan && s.d.verdict === "buy" && <OrderPlan {...order(s)} />}</td>
+                    <td className={s.d.advice?.kind === "now" ? "pos" : undefined}>{s.d.advice?.text ?? "—"}{s.d.plan && <div className="label">SL {n(s.d.plan.stop)} · TP {n(tpOf(s.d.plan))}</div>}{s.d.plan && s.d.verdict === "buy" && <OrderPlan {...order(s)} />}</td>
                     <td className={s.d.ret63 >= 0 ? "pos" : "neg"}>{pct(s.d.ret63)}</td>
                   </tr>
                 ))}
@@ -110,7 +110,7 @@ export default async function CatcherPage() {
         {live.length ? (
           <div className="table-scroll">
             <table>
-              <thead><tr><th>שעה</th><th>נייר</th><th>מחיר בפריצה</th><th>פרץ את</th><th>SL</th><th>TP1 / TP2 / TP3</th><th>איך נכנסים</th><th>מחקר</th></tr></thead>
+              <thead><tr><th>שעה</th><th>נייר</th><th>מחיר בפריצה</th><th>פרץ את</th><th>SL</th><th>TP</th><th>איך נכנסים</th><th>מחקר</th></tr></thead>
               <tbody>
                 {live.map((s) => (
                   <tr key={s.symbol}>
@@ -119,7 +119,7 @@ export default async function CatcherPage() {
                     <td>{n(s.d.price)}</td>
                     <td>{n(s.d.trigger)}</td>
                     <td className="neg">{n(s.d.plan?.stop)}</td>
-                    <td className="pos">{n(s.d.plan?.tp1)} / {n(s.d.plan?.tp2)} / {n(s.d.plan?.tp3)}</td>
+                    <td className="pos">{n(tpOf(s.d.plan))}</td>
                     <td><OrderPlan {...order(s)} /></td>
                     <td>{verdict[research[s.symbol]] ?? "אין מחקר"}</td>
                   </tr>
@@ -136,7 +136,7 @@ export default async function CatcherPage() {
         {buys.length ? (
           <div className="table-scroll">
             <table>
-              <thead><tr><th>#</th><th>נייר</th><th>מחיר</th><th>SL</th><th>TP1 / TP2 / TP3</th><th>סיכון</th><th>איך נכנסים</th><th>3 חודשים</th><th>מחקר</th></tr></thead>
+              <thead><tr><th>#</th><th>נייר</th><th>מחיר</th><th>SL</th><th>TP</th><th>סיכון</th><th>איך נכנסים</th><th>3 חודשים</th><th>מחקר</th></tr></thead>
               <tbody>
                 {buys.map((s, i) => (
                   <tr key={s.symbol}>
@@ -144,7 +144,7 @@ export default async function CatcherPage() {
                     <td><a href={tv(s.symbol)} target="_blank" rel="noreferrer"><b>{s.symbol}</b></a> <Where s={s} />{s.d.name && s.d.name !== s.symbol && <div className="label">{s.d.name}</div>}</td>
                     <td>{n(s.d.close)}</td>
                     <td className="neg">{n(s.d.plan?.stop)}</td>
-                    <td className="pos">{n(s.d.plan?.tp1)} / {n(s.d.plan?.tp2)} / {n(s.d.plan?.tp3)}</td>
+                    <td className="pos">{n(tpOf(s.d.plan))}</td>
                     <td>{s.d.plan ? `${s.d.plan.riskPct.toFixed(1)}%` : "—"}</td>
                     <td><OrderPlan {...order(s)} /></td>
                     <td className={s.d.ret63 >= 0 ? "pos" : "neg"}>{pct(s.d.ret63)}</td>
@@ -156,7 +156,7 @@ export default async function CatcherPage() {
           </div>
         ) : <p className="label">אין קנייה בנר האחרון.</p>}
         <p className="label">הסדר לפי חשיבות: המניות שלך והמועמדות, תחומים עולים, תחומים אחרים, ואז השוק הרחב לפי החוזק ב-3 חודשים. 6 הראשונות נשלחות לטלגרם עם גרף, השאר ברשימה בסיכום. כל קנייה נכנסת למחקר של הבוקר.</p>
-        <p className="label">״איך נכנסים״ מחושב לפי המחיר עכשיו והחשבון באינטראקטיב: הכמות מסכנת 1% מהחשבון עד ה-SL, לא יותר מהמזומן בדולרים ולא יותר מ-20% מהחשבון במניה אחת, והמניות מתחלקות בין TP1, TP2 ו-TP3. לחיצה פותחת את ההוראות. נכנסים רק ביום האיתות או ביום שאחריו: כניסה באמצע עלייה נבדקה ואין לה יתרון.</p>
+        <p className="label">״איך נכנסים״ מחושב לפי המחיר עכשיו והחשבון באינטראקטיב: הכמות מסכנת 1% מהחשבון עד ה-SL, לא יותר מהמזומן בדולרים ולא יותר מ-20% מהחשבון במניה אחת, בהוראה אחת עם TP אחד ב-1.5R (פי 1.5 מהמרחק לסטופ, נבדק כטוב לפחות כמו כל יעד אחר וכמו החלוקה ל-3). לחיצה פותחת את ההוראות. נכנסים רק ביום האיתות או ביום שאחריו: כניסה באמצע עלייה נבדקה ואין לה יתרון.</p>
       </section>
 
       {sells.length > 0 && (
@@ -220,10 +220,10 @@ export default async function CatcherPage() {
         <section className="card">
           <h2>קניות קודמות</h2>
           <table>
-            <thead><tr><th>תאריך</th><th>נייר</th><th>מחיר</th><th>SL</th><th>TP1</th></tr></thead>
+            <thead><tr><th>תאריך</th><th>נייר</th><th>מחיר</th><th>SL</th><th>TP</th></tr></thead>
             <tbody>
               {earlier.map((s) => (
-                <tr key={`${s.date}${s.symbol}`}><td>{s.date}</td><td><a href={tv(s.symbol)} target="_blank" rel="noreferrer">{s.symbol}</a> <Where s={s} /></td><td>{n(s.d.close)}</td><td className="neg">{n(s.d.plan?.stop)}</td><td className="pos">{n(s.d.plan?.tp1)}</td></tr>
+                <tr key={`${s.date}${s.symbol}`}><td>{s.date}</td><td><a href={tv(s.symbol)} target="_blank" rel="noreferrer">{s.symbol}</a> <Where s={s} /></td><td>{n(s.d.close)}</td><td className="neg">{n(s.d.plan?.stop)}</td><td className="pos">{n(tpOf(s.d.plan))}</td></tr>
               ))}
             </tbody>
           </table>

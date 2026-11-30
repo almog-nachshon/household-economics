@@ -17,7 +17,8 @@ buyAboveTrend = input.bool(true, "קנייה רק מעל הקו הצהוב · Bu
 alertNow = input.bool(false, "התראה מיידית בנר פתוח (עלולה להתבטל) · Alert immediately", group = gSignal)
 gLook = "תצוגה · Display"
 showFill = input.bool(true, "צביעה בין המחיר לקו · Shade to the trail", group = gLook)
-showZones = input.bool(true, "תוכנית עסקה בקנייה (כניסה, SL, TP1-3) · Trade plan", group = gLook)
+showZones = input.bool(true, "תוכנית עסקה בקנייה (כניסה, SL, TP) · Trade plan", group = gLook)
+tpR = input.float(1.5, "TP: פי כמה מהסיכון (R) · Take profit in R", minval = 0.5, maxval = 5, step = 0.5, group = gLook)
 showLevels = input.bool(true, "קווים רוחביים (תמיכה והתנגדות) · Horizontal levels", group = gLook)
 pivotLen = input.int(10, "רגישות הקווים הרוחביים · Level pivot bars", minval = 3, maxval = 50, group = gLook)
 levelCount = input.int(3, "כמה קווים מכל סוג · Levels per side", minval = 1, maxval = 10, group = gLook)
@@ -52,7 +53,7 @@ var string lastSignal = na
 if buy
     entry := close
     stop := lo
-    target := close > lo ? close + 2 * (close - lo) : na
+    target := close > lo ? close + tpR * (close - lo) : na
 if flipDown
     entry := na
     stop := na
@@ -77,8 +78,9 @@ if sell
     label.new(bar_index, high, "▼ " + (strongSell ? ui("SELL! ", "מכירה חזקה ") : ui("SELL ", "מכירה ")) + price(close), yloc = yloc.abovebar, style = label.style_label_down, color = strongSell ? #ff1744 : DOWN, textcolor = color.white, size = size.normal)
 
 // ---- the trade plan on each BUY, like a Long Position tool: Entry, SL at the stop of the signal candle (risk = R),
-// TP1 / TP2 / TP3 at 1R / 2R / 3R, dashed lines with tags on the right. It grows while the trend lasts and freezes at
-// the SELL.
+// one TP at 1.5R (one bracket order is what IBKR through TradingView takes; in the backtest 1.5R was at least as good as
+// any other single TP and as the 1/2/3R split, docs/indicator-test.md), dashed lines with tags on the right. It grows
+// while the trend lasts and freezes at the SELL.
 var box tpBox = na
 var box slBox = na
 var array<line> planLines = array.new<line>()
@@ -91,11 +93,9 @@ if showZones and buy and close > lo
     r = close - lo
     planLines := array.new<line>()
     planTags := array.new<label>()
-    tpBox := box.new(bar_index, close + 3 * r, bar_index + 5, close, border_color = na, bgcolor = color.new(GREEN, 82))
+    tpBox := box.new(bar_index, close + tpR * r, bar_index + 5, close, border_color = na, bgcolor = color.new(GREEN, 82))
     slBox := box.new(bar_index, close, bar_index + 5, lo, border_color = na, bgcolor = color.new(#f23645, 78))
-    planLevel(close + 3 * r, UP, "▶ TP3")
-    planLevel(close + 2 * r, GREEN, "★ TP2")
-    planLevel(close + r, GREEN, "● TP1")
+    planLevel(close + tpR * r, GREEN, "★ TP")
     planLevel(close, #2962ff, "▶ " + ui("Entry", "כניסה"))
     planLevel(lo, #f23645, "✕ SL")
 if not na(tpBox)
@@ -133,7 +133,7 @@ alertcondition(buy and barstate.isconfirmed, "BUY · קנייה", "{{ticker}} BU
 alertcondition(sell and barstate.isconfirmed, "SELL · מכירה", "{{ticker}} SELL / מכירה {{close}}")
 freq = alertNow ? alert.freq_once_per_bar : alert.freq_once_per_bar_close
 if buy
-    alert(syminfo.ticker + " · " + timeframe.period + " · BUY / קנייה " + price(close) + " · SL " + price(lo) + " · TP1 " + price(2 * close - lo) + " · TP2 " + price(target) + " · TP3 " + price(4 * close - 3 * lo), freq)
+    alert(syminfo.ticker + " · " + timeframe.period + " · BUY / קנייה " + price(close) + " · SL " + price(lo) + " · TP " + price(target), freq)
 if sell
     alert(syminfo.ticker + " · " + timeframe.period + (strongSell ? " · SELL! / מכירה חזקה " : " · SELL / מכירה ") + price(close), freq)
 
@@ -180,7 +180,7 @@ if barstate.islast and showTable
         row(3, ui("Exit if a candle closes below", "מחיר יציאה (סגירה מתחת ל-)"), price(lo) + "  (" + pct(100 * (lo / close - 1)) + ")", DOWN)
     else
         row(3, ui("Buy if a candle closes above", "קנייה אם נר נסגר מעל"), price(hi) + (buyAboveTrend and close < trend ? ui(" and above the yellow line", " וגם מעל הקו הצהוב") : ""), UP)
-    row(4, "TP1 / TP2 / TP3", holding or nowBuy ? price(2 * entry - stop) + " / " + price(target) + " / " + price(4 * entry - 3 * stop) : dir == 1 ? ui("no BUY in this rise (turned below the yellow line)", "אין קנייה בעלייה הזו (התהפכה מתחת לקו הצהוב)") : "—", dir == 1 and not holding ? #fbbf24 : GREEN)
+    row(4, "TP (" + str.tostring(tpR) + "R)", holding or nowBuy ? price(target) + "  (" + pct(100 * (target / entry - 1)) + ")" : dir == 1 ? ui("no BUY in this rise (turned below the yellow line)", "אין קנייה בעלייה הזו (התהפכה מתחת לקו הצהוב)") : "—", dir == 1 and not holding ? #fbbf24 : GREEN)
     row(5, ui("Profit since entry", "רווח מאז הכניסה"), holding ? pct(100 * (close / entry - 1)) : "—", holding and close >= entry ? UP : DOWN)
     row(6, ui("Last signal", "איתות אחרון"), na(lastSignal) ? "—" : lastSignal + " " + price(lastPrice) + "  ·  " + str.format_time(lastTime, "dd/MM/yy HH:mm", "Asia/Jerusalem"), na(lastSignal) ? color.white : str.contains(lastSignal, "BUY") or str.contains(lastSignal, "קנייה") ? UP : DOWN)
     row(7, ui("Direction · now / daily / weekly", "כיוון · עכשיו / יומי / שבועי"), dirText(dir) + "  ·  " + (intraday ? dirText(dayDir) : "—") + "  ·  " + dirText(weekDir), dirColor(dir))
@@ -194,7 +194,7 @@ if barstate.islast and showTable
     swatch(11, "━━", UP, ui("trail in a rise = the exit line", "קו בעלייה = קו היציאה"))
     swatch(12, "━━", DOWN, ui("trail in a fall = the line to break for a BUY", "קו בירידה = הקו לפריצה לקנייה"))
     swatch(13, "━━", TREND, ui("yellow = long trend (EMA ", "צהוב = מגמה ארוכה (EMA ") + str.tostring(trendLen) + ")")
-    swatch(14, "███", GREEN, ui("profit zone up to TP3", "אזור רווח עד TP3"))
+    swatch(14, "███", GREEN, ui("profit zone up to the TP", "אזור רווח עד ה-TP"))
     swatch(15, "███", #f23645, ui("risk zone down to the SL", "אזור סיכון עד ה-SL"))
     swatch(16, "▶", #2962ff, ui("blue tag = entry price", "תגית כחולה = מחיר הכניסה"))
     swatch(17, "╍╍", #9fb0c8, ui("dashed: support (turquoise), resistance (pink)", "מקווקו: תמיכה (טורקיז), התנגדות (ורוד)"))
