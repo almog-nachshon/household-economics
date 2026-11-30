@@ -29,7 +29,10 @@ export async function GET(req) {
   const held = (broker?.positions ?? []).map((p) => ({ symbol: p.symbol, name: CANDIDATES[p.symbol]?.name ?? p.name, bucket: CANDIDATES[p.symbol]?.bucket ?? null }));
   const candidates = Object.values(CANDIDATES).filter((c) => c.buyable && ok(c));
   // Stocks the stock catcher marked BUY (nightly or live) in the last 4 days, newest first, each verified at IBKR.
-  const signals = await db.catcherSignal.findMany({ where: { kind: { in: ["buy", "live"] }, createdAt: { gte: new Date(Date.now() - 4 * 24 * 3600 * 1000) } }, orderBy: { createdAt: "desc" } });
+  // The newest day first and, within a day, the catcher's own order of importance (rank; live breakouts have none).
+  const rankOf = (s) => JSON.parse(s.data).rank ?? 0;
+  const signals = (await db.catcherSignal.findMany({ where: { kind: { in: ["buy", "live"] }, createdAt: { gte: new Date(Date.now() - 4 * 24 * 3600 * 1000) } } }))
+    .sort((a, b) => b.date.localeCompare(a.date) || rankOf(a) - rankOf(b));
   const themeName = (k) => THEMES.find((t) => t.key === k)?.name ?? null;
   const caught = [];
   for (const s of signals) {

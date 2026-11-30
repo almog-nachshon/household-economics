@@ -5,19 +5,21 @@ import { telegramEnabled } from "@/lib/telegram";
 export const metadata = { title: "לוכד המניות" };
 export const dynamic = "force-dynamic";
 
-// The stock catcher: what the daily scan after the US close found (lib/catcher-run.js), by the TradingView indicator's
-// rule. BUY = a fresh 20-day breakout above the EMA 200, with its plan and a suggested size; near = one ATR or less
-// from that breakout; SELL = a held stock that closed under its 20-day low. Rising themes first.
+// The stock catcher: what the daily scan after the US close found (lib/catcher-run.js) across the US market, by the
+// TradingView indicator's rule. BUY = a fresh 20-day breakout above the EMA 200, with its plan and a suggested size;
+// near = one ATR or less from that breakout; SELL = a held stock that closed under its 20-day low. In the scan's
+// order of importance: holdings and candidates, rising themes, other themes, then the wider market by 3-month strength.
 const n = (x, d = 2) => (x == null ? "—" : Number(x).toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }));
 const pct = (x) => (x == null ? "—" : `${x > 0 ? "+" : ""}${x.toFixed(1)}%`);
 const tv = (s) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(s)}`;
 const themeName = (k) => THEMES.find((t) => t.key === k)?.name ?? "";
+const NEAR_SHOWN = 40;
 const parse = (row) => ({ ...row, d: JSON.parse(row.data) });
 
 function Where({ s }) {
   return (
     <>
-      {themeName(s.theme) && <span className="tag">{themeName(s.theme)}</span>}
+      {themeName(s.theme) ? <span className="tag">{themeName(s.theme)}</span> : <span className="tag">שוק רחב{s.d.sector ? ` · ${s.d.sector}` : ""}</span>}
       {s.d.held && <span className="tag tag-card">מוחזקת</span>}
       {s.d.candidate && !s.d.held && <span className="tag">מועמדת באתר</span>}
     </>
@@ -32,9 +34,11 @@ export default async function CatcherPage() {
   const themes = run ? JSON.parse(run.themes) : [];
   const rank = new Map(themes.map((t, i) => [t.key, i]));
   const byTheme = (a, b) => (rank.get(a.theme) ?? 99) - (rank.get(b.theme) ?? 99);
-  const buys = today.filter((s) => s.kind === "buy").sort(byTheme);
+  const buys = today.filter((s) => s.kind === "buy").sort((a, b) => (a.d.rank ?? 999) - (b.d.rank ?? 999) || byTheme(a, b));
   const sells = today.filter((s) => s.kind === "sell" || s.kind === "strongSell");
-  const near = today.filter((s) => s.kind === "near").sort((a, b) => a.d.distance - b.d.distance);
+  const mine = (s) => (themeName(s.theme) || s.d.held || s.d.candidate ? 0 : 1);
+  const nearAll = today.filter((s) => s.kind === "near").sort((a, b) => mine(a) - mine(b) || a.d.distance - b.d.distance);
+  const near = nearAll.slice(0, NEAR_SHOWN);
   const verdict = { buy: "🟢 לקנות", wait: "🟡 לחכות", sell: "🔴 למכור" };
   const watch = run ? JSON.parse(run.watch ?? "[]") : [];
   const liveDay = (await db.catcherSignal.findFirst({ where: { kind: "live" }, orderBy: { date: "desc" } }))?.date;
@@ -45,9 +49,10 @@ export default async function CatcherPage() {
     <div style={{ display: "grid", gap: 12 }}>
       <h1>לוכד המניות</h1>
       <p className="label">
-        סריקה יומית אחרי סגירת וול סטריט, לפי הכלל של האינדיקטור ב-TradingView: קנייה = סגירה מעל שיא 20 הימים מעל הקו הצהוב (EMA 200).
+        סריקה יומית אחרי סגירת וול סטריט של כל המניות בארה״ב בשווי 2 מיליארד דולר ומעלה, יחד עם התחומים, המועמדות וההחזקות, לפי הכלל של האינדיקטור ב-TradingView: קנייה = סגירה מעל שיא 20 הימים מעל הקו הצהוב (EMA 200).
         זה כלי תזמון עם יתרון קטן (כ-2 נקודות מעל קנייה סתמית, בנרות יומיים), לא המלצה. לפני קנייה: לבדוק את הגרף ואת סטטוס המחקר.
-        {run ? ` סריקה אחרונה: ${run.date} (${run.scanned} ניירות).` : " עוד לא הייתה סריקה."}
+        {run ? ` סריקה אחרונה: ${run.date} (${run.scanned.toLocaleString("en-US")} ניירות).` : " עוד לא הייתה סריקה."}
+        {run?.problem ? ` ⚠️ ${run.problem}` : ""}
         {telegramEnabled() ? " התראות טלגרם: פעילות." : " התראות טלגרם: כבויות (חסר TELEGRAM_BOT_TOKEN ו-TELEGRAM_CHAT_ID)."}
       </p>
 
@@ -82,16 +87,18 @@ export default async function CatcherPage() {
         {buys.length ? (
           <div className="table-scroll">
             <table>
-              <thead><tr><th>נייר</th><th>מחיר</th><th>SL</th><th>TP1 / TP2 / TP3</th><th>סיכון</th><th>כמות מוצעת</th><th>מחקר</th></tr></thead>
+              <thead><tr><th>#</th><th>נייר</th><th>מחיר</th><th>SL</th><th>TP1 / TP2 / TP3</th><th>סיכון</th><th>כמות מוצעת</th><th>3 חודשים</th><th>מחקר</th></tr></thead>
               <tbody>
-                {buys.map((s) => (
+                {buys.map((s, i) => (
                   <tr key={s.symbol}>
-                    <td><a href={tv(s.symbol)} target="_blank" rel="noreferrer"><b>{s.symbol}</b></a> <Where s={s} /></td>
+                    <td>{i + 1}</td>
+                    <td><a href={tv(s.symbol)} target="_blank" rel="noreferrer"><b>{s.symbol}</b></a> <Where s={s} />{s.d.name && s.d.name !== s.symbol && <div className="label">{s.d.name}</div>}</td>
                     <td>{n(s.d.close)}</td>
                     <td className="neg">{n(s.d.plan?.stop)}</td>
                     <td className="pos">{n(s.d.plan?.tp1)} / {n(s.d.plan?.tp2)} / {n(s.d.plan?.tp3)}</td>
                     <td>{s.d.plan ? `${s.d.plan.riskPct.toFixed(1)}%` : "—"}</td>
                     <td>{s.d.size?.shares ? `${s.d.size.shares} מניות ≈ $${n(s.d.size.amount, 0)}` : "—"}</td>
+                    <td className={s.d.ret63 >= 0 ? "pos" : "neg"}>{pct(s.d.ret63)}</td>
                     <td>{verdict[research[s.symbol]] ?? "אין מחקר"}</td>
                   </tr>
                 ))}
@@ -99,6 +106,7 @@ export default async function CatcherPage() {
             </table>
           </div>
         ) : <p className="label">אין קנייה בנר האחרון.</p>}
+        <p className="label">הסדר לפי חשיבות: המניות שלך והמועמדות, תחומים עולים, תחומים אחרים, ואז השוק הרחב לפי החוזק ב-3 חודשים. 6 הראשונות נשלחות לטלגרם עם גרף, השאר ברשימה בסיכום. כל קנייה נכנסת למחקר של הבוקר.</p>
         <p className="label">הכמות מסכנת 1% מהחשבון עד ה-SL, לא יותר מהמזומן בדולרים ולא יותר מ-20% מהחשבון במניה אחת. נכנסים רק ביום האיתות: כניסה באמצע עלייה נבדקה ואין לה יתרון.</p>
       </section>
 
@@ -117,7 +125,7 @@ export default async function CatcherPage() {
       )}
 
       <section className="card">
-        <h2>קרוב לקנייה ({near.length})</h2>
+        <h2>קרוב לקנייה ({nearAll.length})</h2>
         {near.length ? (
           <div className="table-scroll">
             <table>
@@ -137,7 +145,7 @@ export default async function CatcherPage() {
             </table>
           </div>
         ) : <p className="label">אין כרגע.</p>}
-        <p className="label">מעל הקו הצהוב ופחות מ-ATR אחד מתחת לשיא 20 הימים. זו רשימת מעקב, לא איתות: ״קרוב״ לא נבדק בבדיקה.</p>
+        <p className="label">מעל הקו הצהוב ופחות מ-ATR אחד מתחת לשיא 20 הימים. זו רשימת מעקב, לא איתות: ״קרוב״ לא נבדק בבדיקה.{nearAll.length > NEAR_SHOWN ? ` מוצגות ${NEAR_SHOWN} הראשונות (התחומים והמועמדות קודם, ואז הקרובות ביותר).` : ""}</p>
       </section>
 
       <section className="card">
