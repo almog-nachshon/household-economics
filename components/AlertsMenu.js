@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { dismissAlert, dismissAllAlerts } from "@/lib/alert-actions";
 
-const ICON = { trade: "🔔", stop: "🔻", target: "🎯", advisor: "💡", cash: "💵", enter: "🟢", exit: "🔴" };
+const ICON = { trade: "🔔", stop: "🔻", target: "🎯", advisor: "💡", cash: "💵", enter: "🟢", exit: "🔴", news: "📰" };
 
 // The button and panel of the open alerts. A dismissed alert leaves the list at once, and the page refreshes behind it;
 // if saving fails it comes back with a note. A click outside or Esc closes the panel. alerts: [{id, kind, message, href,
@@ -59,7 +59,7 @@ export default function AlertsMenu({ alerts }) {
           {shown.map((a) => (
             <div key={a.id} className={`alert alert-${a.kind}`}>
               <span>{ICON[a.kind]}</span>
-              <span className="alert-msg">{a.href ? <a href={a.href}>{a.message}</a> : a.message}</span>
+              <span className="alert-msg">{a.href ? <a href={a.href} {...(a.href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>{a.message}</a> : a.message}</span>
               <span className="label alert-time">{a.when}</span>
               <button type="button" className="secondary" title="סמן כנקרא" aria-label="סמן כנקרא" onClick={() => hide([a.id], () => dismissAlert(a.id))}>✕</button>
             </div>

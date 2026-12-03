@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { THEMES } from "@/lib/catcher-themes.mjs";
 import { telegramEnabled } from "@/lib/telegram";
@@ -5,6 +6,7 @@ import { orderPlan, tpOf } from "@/lib/catcher.mjs";
 import { accountUsd, lastPrice } from "@/lib/catcher-live";
 import { brokerState } from "@/lib/ibkr";
 import OrderPlan from "@/components/OrderPlan";
+import MorningBrief from "@/components/MorningBrief";
 
 export const metadata = { title: "לוכד המניות" };
 export const dynamic = "force-dynamic";
@@ -80,6 +82,10 @@ export default async function CatcherPage() {
         <b>💵 מזומן פנוי לקנייה: ${n(cashNow, 0)}</b>
         <span className="label">מאינטראקטיב כולל הקניות של היום, עודכן {synced ?? "—"} (מתעדכן לבד כל שעה). כל הכמויות בדף מחושבות לפיו ולפי המחיר עכשיו.</span>
       </div>
+
+      <Suspense fallback={<section className="card" id="brief"><h2>📋 סטטוס לפני הפתיחה</h2><p className="label">מחשב…</p></section>}>
+        <MorningBrief />
+      </Suspense>
 
       <section className="card">
         <h2>💡 הזדמנויות חדשות מהמחקר{ideaDay ? ` · ${ideaDay}` : ""} ({ideas.filter((s) => s.d.verdict === "buy").length})</h2>

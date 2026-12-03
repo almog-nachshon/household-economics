@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { useTheme } from "@/components/Theme";
 import PriceChart from "@/components/PriceChart";
 
-// The real, live TradingView chart (their free Advanced Chart widget) as the first view in the details panel, with
-// the site's own chart (signals from /api/chart) one tab away. The widget streams its own prices; it cannot load the
+// The details panel's chart: first the site's own, with the household's TradingView indicator drawn on it (/api/chart),
+// and one tab away the live TradingView chart (their free Advanced Chart widget). The widget streams its own prices; it cannot load the
 // private Pine indicator, so it shows the same 20/50/200 averages in the same colors and volume.
 const MA = (length, color) => ({ id: "MASimple@tv-basicstudies", inputs: { length }, styles: { plot: { color } } });
 
@@ -39,11 +39,11 @@ function TradingViewWidget({ tvSymbol }) {
       host.innerHTML = "";
     };
   }, [tvSymbol, theme]);
-  return <div ref={box} className="tradingview-widget-container" style={{ height: 460, width: "100%" }} />;
+  return <div ref={box} className="tradingview-widget-container" style={{ height: "min(75vh, 640px)", width: "100%" }} />;
 }
 
 export default function LiveChart({ symbol, tvSymbol }) {
-  const [view, setView] = useState("live");
+  const [view, setView] = useState("site");
   const tab = (key, text) => (
     <button
       type="button"
@@ -60,8 +60,8 @@ export default function LiveChart({ symbol, tvSymbol }) {
   return (
     <div className="live-chart">
       <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+        {tab("site", "🔔 האינדיקטור שלי")}
         {tab("live", "📈 גרף חי (TradingView)")}
-        {tab("site", "🔔 הגרף עם האיתותים שלנו")}
       </div>
       {view === "live" ? <TradingViewWidget tvSymbol={tvSymbol} /> : <PriceChart symbol={symbol} />}
     </div>

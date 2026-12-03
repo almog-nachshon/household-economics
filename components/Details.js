@@ -67,6 +67,7 @@ export default function Details({ symbol, name, type, bucket, q, h, st, tech, en
         )}
         {r?.summary ? <p><b>למה: </b>{r.summary}</p> : null}
         {st?.timing && <p className="dt-why">⏱ למה לא היום: {st.timing.join(" · ")}</p>}
+        {st?.exit && <p className="dt-why">▼ {st.exit}. האינדיקטור קודם למחקר{st.base ? ` (${STATUS[st.base].join(" ")})` : ""}.</p>}
         {st?.dup && <p className="dt-why">⛔ {st.dup.reason}</p>}
         {st && !st.research && !st.dup && <p className="dt-why">אין עדיין מחקר מעמיק על {symbol}: לפי הנתונים הטכניים והאנליסטים בלבד.</p>}
         {changed && <p className="label">במחקר הקודם: {changed.join(" ")}.</p>}

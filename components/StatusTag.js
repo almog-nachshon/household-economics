@@ -8,13 +8,13 @@ const LABELS = { ...STATUS, dup: ["⛔", "כפילות"] };
 export default function StatusTag({ st, big = false }) {
   if (!st) return <span className="label">—</span>;
   const [icon, label] = LABELS[st.key];
-  const why = [...(st.timing ?? []), st.dup?.reason, st.research ? null : "בלי מחקר מעמיק: לפי הנתונים הטכניים והאנליסטים בלבד"].filter(Boolean).join(" · ");
+  const why = [...(st.timing ?? []), st.dup?.reason, st.exit, st.research ? null : "בלי מחקר מעמיק: לפי הנתונים הטכניים והאנליסטים בלבד"].filter(Boolean).join(" · ");
   return (
     <span className={`st st-${st.key}${big ? " st-big" : ""}`} title={why || undefined}>
       {icon} {label}
       {st.dup && st.key === "sell" ? " · כפילות" : ""}
       {st.timing ? " ⏱" : ""}
-      {!st.research && !st.dup ? "*" : ""}
+      {!st.research && !st.dup && !st.exit ? "*" : ""}
     </span>
   );
 }

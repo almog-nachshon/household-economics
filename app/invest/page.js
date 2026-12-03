@@ -24,15 +24,16 @@ import { ibkrEnabled, syncIbkr, ibkrQuoteUrl, ibkrDetailsUrl } from "@/lib/ibkr"
 import { STOP, TARGET } from "@/lib/alerts";
 import Alerts from "@/components/Alerts";
 import { signalsFor, finvizUrl, onFinviz } from "@/lib/signals";
-import { loadResearch, statusOf, STATUS, WEIGHTS, actionOf } from "@/lib/research";
+import { loadResearch, STATUS, WEIGHTS, actionOf } from "@/lib/research";
 import ThemeCompare from "@/components/ThemeCompare";
 import { technicalsFor, TECH } from "@/lib/technicals";
 import { engineFor } from "@/lib/engine-run";
 import { TechTag } from "@/components/TechPanel";
-import { duplicateOf, lookThrough, HEAVY, FUNDS } from "@/lib/overlap";
+import { HEAVY, FUNDS } from "@/lib/overlap";
+import { statusesFor } from "@/lib/statuses";
 import { exposureRings, exposureRanking } from "@/lib/maps";
 import { ExposureMap } from "@/components/Charts";
-import { catcherExits, catcherPicks, entryGate, newThemes } from "@/lib/catcher-picks";
+import { catcherExits, catcherPicks, entryGate, exitGate, newThemes } from "@/lib/catcher-picks";
 import OrderPlan from "@/components/OrderPlan";
 
 export const dynamic = "force-dynamic";
@@ -159,40 +160,16 @@ export default async function Invest({ searchParams }) {
   const techHeld = Object.keys(TECH).map((k) => ({ key: k, value: folio.rows.filter((h) => techs[h.symbol]?.key === k).reduce((t, h) => t + h.value, 0) }));
   const techHeldTotal = techHeld.reduce((t, x) => t + x.value, 0);
 
-  // One status per symbol, shown everywhere and the only thing that buys: the deep research with today's timing
-  // (lib/research.js), except that a fund repeating the core is a duplicate (never bought, sold when held) and a
-  // stock already HEAVY% of the account, counting what the funds hold of it, gets no new money (lib/overlap.js).
+  // One status per symbol, shown everywhere and the only thing that buys: the research with today's timing, duplicates,
+  // heavy stocks and the indicator's entry point (lib/statuses.js).
   const total = folio.value || 1;
-  const lt = lookThrough(folio.rows, total);
-  const heldSet = new Set(folio.rows.map((h) => h.symbol));
-  const heavy = Object.values(lt)
-    .filter((x) => x.pct >= HEAVY && x.direct > 0)
-    .map((x) => ({ ...x, direct: (x.direct / total) * 100, via: (x.via / total) * 100 }));
-  const statuses = {};
   const gate = await entryGate().catch(() => () => null);
-  for (const s of new Set([...Object.keys(market.bySymbol), ...heldSet])) {
-    const st = statusOf(research[s], signals[s], market.bySymbol[s]?.price);
-    const dup = duplicateOf(s);
-    const hv = heavy.find((x) => x.symbol === s);
-    statuses[s] = dup
-      ? { ...st, research: st?.research ?? false, key: heldSet.has(s) ? "sell" : "dup", dup, base: st?.key, timing: null }
-      : hv && st?.key === "buy"
-        ? { ...st, key: "wait", timing: [...(st.timing ?? []), `כבר ${Math.round(hv.pct)}% מהחשבון בפועל, כולל מה שיש ממנה בתוך הקרנות: לא מוסיפים`] }
-        : st;
-  }
-  // The indicator as the last timing rule: a stock (not a fund, a London listing or a metal) is bought only at an entry
-  // point of the TradingView indicator, a fresh BUY or a live breakout (lib/catcher-picks.js entryGate); otherwise its
-  // "buy" waits with the reason, and the cash goes to the next one.
-  for (const s of Object.keys(statuses)) {
-    const st = statuses[s];
-    if (st?.key !== "buy" || FUNDS[s] || isMetal(s) || /\.L$/.test(s)) continue;
-    const block = gate(s);
-    if (block) statuses[s] = { ...st, key: "wait", timing: [...(st.timing ?? []), block] };
-  }
+  const exit = await exitGate().catch(() => () => null);
+  const { statuses, lt, heldSet, heavy } = statusesFor({ bySymbol: market.bySymbol, rows: folio.rows, total, research, signals, gate, exit });
   // With a ChatGPT research too, the status is the 50/50 average (lib/research-mix.js); the text is Claude's, so the
   // two scores lead it, or a "wait" text would sit under a "buy" status.
   const mix = (s) => (research[s]?.gpt ? `ממוצע ${research[s].score.toFixed(2)} (Claude ${research[s].claude.score.toFixed(2)}, ChatGPT ${research[s].gpt.score.toFixed(2)}): ` : "");
-  const why = (s) => statuses[s]?.dup?.reason ?? statuses[s]?.timing?.join(" · ") ?? (research[s]?.summary ? mix(s) + research[s].summary : null) ?? signals[s]?.reasons?.[0] ?? "";
+  const why = (s) => statuses[s]?.dup?.reason ?? statuses[s]?.exit ?? statuses[s]?.timing?.join(" · ") ?? (research[s]?.summary ? mix(s) + research[s].summary : null) ?? signals[s]?.reasons?.[0] ?? "";
   // The stock catcher's trades that can be entered now, with the same cash (lib/catcher-picks.js).
   const catcher = folio.broker ? await catcherPicks().catch(() => []) : [];
   const exitsOf = folio.broker ? await catcherExits().catch(() => null) : null;
@@ -280,7 +257,9 @@ export default async function Invest({ searchParams }) {
       if (sg.kind === "liveSell") reasons.push(`🔴 בלייב ${timeOf(sg.d.at)}: ירדה ל-${sg.d.price.toFixed(2)}, מתחת לקו היציאה ${sg.d.exitBelow.toFixed(2)}${sg.d.strong ? " וגם מתחת לקו הצהוב" : ""}`);
       else reasons.push(`▼ האינדיקטור: סגירה ב-${sg.d.close.toFixed(2)} מתחת לשפל 20 הימים${sg.kind === "strongSell" ? " וגם מתחת לקו הצהוב" : ""}`);
     }
-    if (statuses[h.symbol]?.key === "sell") reasons.push(`🔴 המחקר: למכור${statuses[h.symbol]?.dup ? " (כפילות)" : ""}`);
+    if (statuses[h.symbol]?.exit) {
+      if (!reasons.length) reasons.push(`▼ ${statuses[h.symbol].exit}`);
+    } else if (statuses[h.symbol]?.key === "sell") reasons.push(`🔴 המחקר: למכור${statuses[h.symbol]?.dup ? " (כפילות)" : ""}`);
     if (reasons.length) sellRows.push({ h, reasons });
     const drop = exitsOf?.drops?.[h.symbol];
     if (drop && !reasons.length) dropRows.push({ h, drop });
