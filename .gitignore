@@ -6,3 +6,6 @@ node_modules
 data/
 __pycache__/
 *.apk
+
+# Research reports that name the real holdings stay on the server (data volume), not in git.
+research/stock-research-*.md
