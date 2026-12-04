@@ -42,6 +42,12 @@ export default function ResearchPanel({ symbol, weights, labels }) {
           {asOf} · ביטחון {"★".repeat(r.confidence)}{"☆".repeat(5 - r.confidence)} · {r.sources.length} מקורות{r.checked ? ` · ${r.checked}` : ""}
         </span>
       </div>
+      {r.crosscheck?.final && <section className="rp-plain">
+        <b>מסקנה מוצלבת של Claude · {labels[r.crosscheck.final.verdict]?.[1]}</b>
+        <p>{r.crosscheck.final.summary}</p>
+        <p className="label">{r.crosscheck.claudeSources} מקורות ב־Claude · {r.crosscheck.gptSources} ב־ChatGPT · {r.crosscheck.shared} קישורים משותפים</p>
+        <ul>{r.crosscheck.final.findings.map((f, i) => <li key={i}>{f.text_he} {f.sources.map((url, j) => /^https?:\/\//i.test(url) && <a key={url} href={url} target="_blank" rel="noreferrer">[{j + 1}] </a>)}</li>)}</ul>
+      </section>}
       {r.reasons.length > 0 && <ul className="rp-reasons">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>}
       {(c.rating || c.avgTarget) && (
         <div className="rp-cons">
@@ -85,7 +91,7 @@ export default function ResearchPanel({ symbol, weights, labels }) {
             <ul>{r.gpt.sources.map((s, i) => <li key={i}><a href={s.url} target="_blank" rel="noreferrer">{s.name}</a>{s.date ? ` · ${s.date}` : ""}{s.note_he ? ` · ${s.note_he}` : ""}</li>)}</ul>
           </details>
         </div>
-      ) : <div className="label">עוד אין מחקר של ChatGPT על {symbol}: הסטטוס לפי Claude בלבד.</div>}
+      ) : <div className="label">{r.gptOnly ? "מחקר ChatGPT זמין, ממתין לדוח Claude." : "המחקר המשולב ממתין לעדכון מהמקור השני."}</div>}
       {r.timing && <div className="rp-timing">⏱ {r.timing}</div>}
       <details className="rp-sources">
         <summary>כל {r.sources.length} המקורות</summary>

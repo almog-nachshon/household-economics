@@ -5,9 +5,11 @@ import styles from "@/components/InvestmentSynthesis.module.css";
 import KoyfinResearch from "@/components/KoyfinResearch";
 import PriceChart from "@/components/PriceChart";
 import InvestDisclosure from "@/components/InvestDisclosure";
+import IntradayResearch from "@/components/IntradayResearch";
 import { validateOpportunityReport } from "@/lib/opportunity-report.mjs";
 import { yahooSymbol } from "@/lib/market-opportunity-data.mjs";
 import { STATUS, WEIGHTS } from "@/lib/research";
+import { compareResearch } from "@/lib/research-synthesis.mjs";
 
 export const metadata = { title: "מחקר שוק והחלטות בתיק" };
 
@@ -54,10 +56,13 @@ function ChatGptResearch({ rows, claudeBySymbol, opportunities }) {
 }
 
 export default async function InvestmentResearch({ searchParams }) {
-  const [folio, claude, chatgpt, chatgptOpportunities, saved] = await Promise.all([
+  const [folio, pair, chatgptOpportunities, saved] = await Promise.all([
     portfolio(),
-    db.research.findMany({ select: { symbol: true, verdict: true, score: true, asOf: true } }),
-    db.researchGpt.findMany({ orderBy: [{ asOf: "desc" }, { symbol: "asc" }] }),
+    db.$transaction([
+      db.research.findMany(),
+      db.researchGpt.findMany({ orderBy: [{ asOf: "desc" }, { symbol: "asc" }] }),
+      db.researchSynthesis.findMany(),
+    ]),
     db.opportunityResearch.findFirst({
       where: { payload: { contains: '"researchProvider":"ChatGPT"' } },
       orderBy: [{ asOf: "desc" }, { importedAt: "desc" }],
@@ -65,7 +70,12 @@ export default async function InvestmentResearch({ searchParams }) {
     }),
     db.opportunityReport.findFirst({ orderBy: [{ researchDate: "desc" }, { createdAt: "desc" }], select: { payload: true } }),
   ]);
+  const [claude, chatgpt, syntheses] = pair;
   const claudeBySymbol = Object.fromEntries(claude.map((row) => [row.symbol, row]));
+  const gptBySymbol = Object.fromEntries(chatgpt.map((row) => [row.symbol, row]));
+  const synthesesBySymbol = Object.fromEntries(syntheses.map((row) => [row.symbol, row]));
+  const symbols = [...new Set([...claude.map((r) => r.symbol), ...chatgpt.map((r) => r.symbol)])].sort();
+  const states = { pending: "ממתין לסינתזה", disagreement: "פער בבדיקה", stale: "אחד המחקרים דורש רענון", single: "מחקר ממקור אחד" };
   const parsed = saved && JSON.parse(saved.payload);
   const latest = validateOpportunityReport(parsed).ok ? parsed : null;
   const selected = latest?.candidates.find((row) => supported(row) && marketKey(row) === searchParams?.chart);
@@ -77,6 +87,27 @@ export default async function InvestmentResearch({ searchParams }) {
         <h1>מחקר וגרפים</h1>
         {latest && <p className={styles.kicker}>מחקר אחרון · <bdi>{latest.researchDate}</bdi></p>}
       </header>
+      <IntradayResearch />
+      <section className="card" id="research-crosscheck">
+        <h2>הצלבת ChatGPT ו־Claude</h2>
+        <p className="label">מסקנה מוצלבת מוצגת כאשר Claude סיים לבדוק את שתי גרסאות המחקר המופיעות בשורה.</p>
+        <div style={{ overflowX: "auto" }}>
+          <table>
+            <thead><tr><th scope="col">נייר</th><th scope="col">ChatGPT</th><th scope="col">Claude</th><th scope="col">מסקנה מוצלבת</th></tr></thead>
+            <tbody>{symbols.map((symbol) => {
+              const c = claudeBySymbol[symbol], g = gptBySymbol[symbol];
+              const cross = compareResearch(c, g, synthesesBySymbol[symbol]);
+              const describe = (r) => r ? `${STATUS[r.verdict]?.[1] ?? "—"} · ${dateLabel(r.asOf)}` : "—";
+              return <tr key={symbol}>
+                <th scope="row"><bdi>{symbol}</bdi></th><td>{describe(g)}</td><td>{describe(c)}</td>
+                <td>{cross.final ? <details><summary>{STATUS[cross.final.verdict]?.[1]} · {dateLabel(cross.final.reviewedAt)}</summary>
+                  <p>{cross.final.summary}</p><ul>{cross.final.findings.map((f, i) => <li key={i}>{f.text_he} {f.sources.map((url, j) => /^https?:\/\//i.test(url) && <a key={url} href={url} target="_blank" rel="noreferrer">[{j + 1}] </a>)}</li>)}</ul>
+                </details> : states[cross.state]}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+      </section>
       <ChatGptResearch rows={chatgpt} claudeBySymbol={claudeBySymbol} opportunities={chatgptOpportunities} />
       {latest && <section className="card" aria-labelledby="new-research">
         <h2 id="new-research">רעיונות מהמחקר האחרון</h2>

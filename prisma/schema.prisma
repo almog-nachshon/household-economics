@@ -293,6 +293,16 @@ model ResearchGpt {
   asOf       DateTime
 }
 
+// A Claude review is valid only for these exact two independent research versions.
+model ResearchSynthesis {
+  symbol       String   @id
+  version      String
+  verdict      String
+  summary      String
+  findings     String
+  reviewedAt   DateTime
+}
+
 // An alert shown on the home and invest pages until dismissed (lib/alerts.js).
 model Alert {
   id        Int      @id @default(autoincrement())

@@ -1,0 +1,8 @@
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.15rem; margin-block: 0.75rem; }
+.actions select { margin-inline-start: 0.4rem; font-family: inherit; }
+.scroll { overflow: auto; max-height: 30rem; }
+.scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.scroll th, .scroll td { padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--line, #dfdfdf); text-align: start; white-space: nowrap; }
+.scroll small { display: block; }
+.detail { padding-block: 0.45rem; border-bottom: 1px solid var(--line, #dfdfdf); }
+.detail summary { cursor: pointer; }

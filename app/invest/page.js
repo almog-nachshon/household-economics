@@ -819,7 +819,7 @@ export default async function Invest({ searchParams }) {
         {folio.broker && folio.rows.length > 0 && <LiveQuotes symbols={tickerSymbols}>
           <Ticker symbols={tickerSymbols} labels={{ VOO: "S&P 500", QQQM: "NASDAQ 100" }} />
         </LiveQuotes>}
-        <p><a href="/invest/research">סקירה והחלטות קודמות בתיק</a></p>
+        <p><a href="/invest/research#intraday-research">מעקב מחקר כל 10 דקות</a> · <a href="/invest/research">סקירה והחלטות קודמות בתיק</a></p>
         {researchDay ? (
           <p className="label">
             מחקר מעמיק מ-{researchDay.toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" })}: {studied.length} מניות, קרנות ומתכות, {studied.reduce((t, r) => t + r.sourceCount, 0)} מקורות.
