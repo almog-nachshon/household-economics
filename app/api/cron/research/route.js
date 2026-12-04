@@ -66,7 +66,12 @@ export async function GET(req) {
     const gpt = gptRows.map((g) => ({ ...g, reasons: (() => { try { return JSON.parse(g.reasons); } catch { return []; } })() }));
     // Funds that duplicate the core (lib/overlap.js) are never bought, so they take no place in the hourly research.
     const buyable = candidates.filter((c) => !duplicateOf(c.symbol));
-    return Response.json({ ...window, run: true, symbols: pickRolling({ held, caught, candidates: buyable, research, gpt }) });
+    // Two runs an hour can overlap: what one took is claimed for 50 minutes (or until it is saved) and the other skips it.
+    const claims = (globalThis.researchClaims ??= new Map());
+    for (const [s, until] of claims) if (until < Date.now()) claims.delete(s);
+    const symbols = pickRolling({ held, caught, candidates: buyable, research, gpt, skip: new Set(claims.keys()) });
+    for (const s of symbols) claims.set(s.symbol, Date.now() + 50 * 60 * 1000);
+    return Response.json({ ...window, run: true, symbols });
   }
   return Response.json({ ...window, run: true, symbols: pickTargets({ held, caught, candidates, research }) });
 }
@@ -76,6 +81,7 @@ export async function POST(req) {
   try {
     const before = await researchVerdicts();
     const result = await saveDaily(db, await req.json());
+    for (const s of result.saved) globalThis.researchClaims?.delete(s.symbol);
     return Response.json({ ...result, telegram: await announce(before, result.saved) });
   } catch (e) {
     return Response.json({ error: e.message }, { status: 400 });
