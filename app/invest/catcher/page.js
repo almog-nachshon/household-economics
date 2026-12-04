@@ -1,3 +1,4 @@
+import { researchVerdicts } from "@/lib/research";
 import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { THEMES } from "@/lib/catcher-themes.mjs";
@@ -36,7 +37,7 @@ export default async function CatcherPage() {
   const run = await db.catcherRun.findFirst({ orderBy: { at: "desc" } });
   const today = run ? (await db.catcherSignal.findMany({ where: { date: run.date } })).map(parse) : [];
   const earlier = run ? (await db.catcherSignal.findMany({ where: { kind: "buy", date: { lt: run.date } }, orderBy: { date: "desc" }, take: 30 })).map(parse) : [];
-  const research = Object.fromEntries((await db.research.findMany({ select: { symbol: true, verdict: true } })).map((r) => [r.symbol, r.verdict]));
+  const research = await researchVerdicts(); // Claude and ChatGPT combined
   const themes = run ? JSON.parse(run.themes) : [];
   const rank = new Map(themes.map((t, i) => [t.key, i]));
   const byTheme = (a, b) => (rank.get(a.theme) ?? 99) - (rank.get(b.theme) ?? 99);
