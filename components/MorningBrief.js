@@ -6,7 +6,7 @@ import { CALLS, marketText, sizeText, TIERS } from "@/lib/brief.mjs";
 const n = (x, d = 2) => (x == null ? "—" : Number(x).toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }));
 const pct = (x) => `${x > 0 ? "+" : ""}${x.toFixed(1)}%`;
 const tv = (s) => `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(s.replace(/^(.+)\.L$/, "LSE:$1"))}`;
-const TONE = { take: "st-buy", sell: "st-sell", keep: "st-wait", buy: "st-buy" };
+const TONE = { raise: "st-buy", take: "st-buy", sell: "st-sell", keep: "st-wait", buy: "st-buy" };
 const THEME_CALL = {
   now: ["st-buy", "🟢 לקנות עכשיו"],
   near: ["st-wait", "🟡 מחקר 🟢, מחכה לפריצה"],
@@ -35,7 +35,7 @@ export default async function MorningBrief() {
         {b.holdings.length ? (
           <div className="table-scroll">
             <table>
-              <thead><tr><th>נייר</th><th>מה עושים</th><th>מחיר</th><th>קו יציאה</th><th>רווח / הפסד</th><th>למה</th></tr></thead>
+              <thead><tr><th>נייר</th><th>מה עושים</th><th>מחיר</th><th>קו יציאה</th><th>סטופ / TP</th><th>רווח / הפסד</th><th>למה</th></tr></thead>
               <tbody>
                 {b.holdings.map((h) => (
                   <tr key={h.symbol}>
@@ -43,6 +43,7 @@ export default async function MorningBrief() {
                     <td><span className={`st ${TONE[h.call]}`}>{CALLS[h.call][0]} {CALLS[h.call][1]}</span>{h.warn && " ⚠️"}{["sell", "take"].includes(h.call) && <div className="label">כל {h.units} המניות</div>}</td>
                     <td>{n(h.pre ?? h.close)}{h.preChange != null && <div className={h.preChange >= 0 ? "pos" : "neg"}>{pct(h.preChange)}</div>}</td>
                     <td>{n(h.exit)}</td>
+                    <td>{h.sl ? <>{n(h.sl)}<div className="label">TP {n(h.tp)}</div></> : "—"}</td>
                     <td className={h.profitPct >= 0 ? "pos" : "neg"}>{pct(h.profitPct)}</td>
                     <td>{h.reasons.join(". ")}</td>
                   </tr>
@@ -52,7 +53,8 @@ export default async function MorningBrief() {
           </div>
         ) : <p className="label">אין החזקות מאינטראקטיב.</p>}
         <p className="label">
-          לממש רווח = מניה של לוכד המניות (מחוץ לתחומים) שהגיעה ל-TP של התוכנית (1.5R), היציאה שנבדקה. למכור = איתות מכירה של האינדיקטור בסגירה האחרונה (או בלייב), מחקר 🔴 או קרן כפולה. לקנות עוד = מחקר 🟢 יחד עם איתות קנייה של האינדיקטור (בקרנות: המחקר בלבד). להשאיר = כל השאר.
+          להעלות סטופ = מניה שקנית באמצעות איתות (קנייה באינטראקטיב עד 7 ימים אחריו) שעברה את ה-TP: במקום לממש הכול, הסטופ עולה ל-1R מתחת ל-TP שהושג (בפעם הראשונה נועל +0.5R) וה-TP הבא הוא 1R מעליו. מעדכנים את הוראת ה-SL וה-TP באינטראקטיב.
+          לממש רווח = מניה של לוכד המניות (מחוץ לתחומים, בלי קנייה מקושרת לאיתות) שהגיעה ל-TP של התוכנית (1.5R), היציאה שנבדקה. למכור = איתות מכירה של האינדיקטור בסגירה האחרונה (או בלייב), מחקר 🔴 או קרן כפולה. לקנות עוד = מחקר 🟢 יחד עם איתות קנייה של האינדיקטור (בקרנות: המחקר בלבד). להשאיר = כל השאר.
           ⚠️ = לשים לב: כבר במגמת ירידה, או שהמחיר עכשיו מתחת לקו היציאה. נשלח לטלגרם בכל יום מסחר ב-09:30 ו-20 דקות אחרי הפתיחה, ולמייל אחרי חיפוש ההזדמנויות.
         </p>
       </section>
