@@ -4,6 +4,7 @@ import { CANDIDATES } from "@/lib/portfolio";
 import { saveDaily } from "@/lib/research-daily.mjs";
 import { cleanNews, hourlyWindow, MARKET, newsKey, turnedSell } from "@/lib/hourly.mjs";
 import { escapeHtml, sendTelegram } from "@/lib/telegram";
+import { tvLink } from "@/lib/catcher-message.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,6 @@ export const dynamic = "force-dynamic";
 // RESEARCH_PUSH_SECRET. GET: whether the US session is on, the holdings with their research (names only, no units or
 // amounts) and the news already saved. POST: new news, as site alerts, and the full research of a holding that needed
 // one, checked and saved like the morning's. Telegram hears only of a holding whose research turned to "sell".
-const SITE = process.env.SITE_URL || "https://finance.2.31.65.97.sslip.io";
 const allowed = (req) => {
   const secret = process.env.RESEARCH_PUSH_SECRET;
   return Boolean(secret) && req.headers.get("authorization") === `Bearer ${secret}`;
@@ -56,7 +56,7 @@ export async function POST(req) {
     for (const s of sells) {
       const summary = mine.find((r) => r.symbol === s.symbol)?.summary_he ?? "";
       await db.alert.create({ data: { key: `research-sell:${s.symbol}:${asOf}`, kind: "exit", symbol: s.symbol, message: `המחקר אומר למכור את ${s.symbol}: ${summary}`, href: "/invest#folio" } });
-      await sendTelegram(`<b>🔴 המחקר עבר ל״למכור״ · ${escapeHtml(s.symbol)}</b>\n${escapeHtml(summary)}\n${SITE}/invest`);
+      await sendTelegram(`<b>🔴 המחקר עבר ל״למכור״ · ${tvLink(s.symbol, escapeHtml)}</b>\n${escapeHtml(summary)}`);
     }
     return Response.json({ news: added, saved, skipped, telegram: sells.length });
   } catch (e) {

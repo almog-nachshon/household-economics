@@ -8,8 +8,7 @@ import { compareResearch } from "@/lib/research-synthesis.mjs";
 import { entryGate, freshRun } from "@/lib/catcher-picks";
 import { newYorkClock } from "@/lib/research-daily.mjs";
 import { escapeHtml, sendTelegram } from "@/lib/telegram";
-
-const SITE = process.env.SITE_URL || "https://finance.2.31.65.97.sslip.io";
+import { tvLink } from "@/lib/catcher-message.mjs";
 import { pickRolling, pickTargets, researchWindow, rollingWindow, saveDaily } from "@/lib/research-daily.mjs";
 
 export const dynamic = "force-dynamic";
@@ -122,14 +121,12 @@ async function announce(before, saved) {
     const summary = String(rows[symbol] ?? "").slice(0, 300);
     await db.alert.create({ data: { key, kind: sell ? "exit" : "enter", symbol, message: sell ? `המחקר (Claude + ChatGPT) אומר למכור את ${symbol}: ${summary}` : `כניסה: ${symbol}, מחקר 🟢 ונקודת כניסה של האינדיקטור`, href: sell ? "/invest#folio" : "/invest/catcher" } });
     const ok = await sendTelegram(sell
-      ? `<b>🔴 למכור · ${escapeHtml(symbol)}</b>
+      ? `<b>🔴 למכור · ${tvLink(symbol, escapeHtml)}</b>
 המחקר המשוקלל (Claude + ChatGPT) עבר ל״למכור״
-${escapeHtml(summary)}
-${SITE}/invest`
-      : `<b>🟢 כניסה חדשה · ${escapeHtml(symbol)}</b>
+${escapeHtml(summary)}`
+      : `<b>🟢 כניסה חדשה · ${tvLink(symbol, escapeHtml)}</b>
 המחקר המשוקלל (Claude + ChatGPT) עבר ל״לקנות״, והאינדיקטור בנקודת כניסה
-${escapeHtml(summary)}
-${SITE}/invest/catcher`);
+${escapeHtml(summary)}`);
     sent.push({ symbol, kind: sell ? "sell" : "enter", ok });
   }
   return sent;
