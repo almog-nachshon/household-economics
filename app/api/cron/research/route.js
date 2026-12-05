@@ -4,6 +4,7 @@ import { THEMES } from "@/lib/catcher-themes.mjs";
 import { CANDIDATES } from "@/lib/portfolio";
 import { duplicateOf } from "@/lib/overlap";
 import { researchVerdicts } from "@/lib/research";
+import { compareResearch } from "@/lib/research-synthesis.mjs";
 import { entryGate, freshRun } from "@/lib/catcher-picks";
 import { newYorkClock } from "@/lib/research-daily.mjs";
 import { escapeHtml, sendTelegram } from "@/lib/telegram";
@@ -69,7 +70,16 @@ export async function GET(req) {
     // Two runs an hour can overlap: what one took is claimed for 50 minutes (or until it is saved) and the other skips it.
     const claims = (globalThis.researchClaims ??= new Map());
     for (const [s, until] of claims) if (until < Date.now()) claims.delete(s);
-    const symbols = pickRolling({ held, caught, candidates: buyable, research, gpt, skip: new Set(claims.keys()) });
+    // A stock with a Claude + ChatGPT synthesis of the last 24 hours (scripts/run-paired-research.mjs) is skipped: new
+    // research here would change the pair and void that synthesis (the user's choice, 2026-12-05).
+    const [full, fullGpt, syntheses] = await Promise.all([db.research.findMany(), db.researchGpt.findMany(), db.researchSynthesis.findMany()]);
+    const gptOf = new Map(fullGpt.map((g) => [g.symbol, g]));
+    const synOf = new Map(syntheses.map((x) => [x.symbol, x]));
+    const fresh = full.filter((c) => {
+      const st = compareResearch(c, gptOf.get(c.symbol), synOf.get(c.symbol));
+      return st.final && Date.now() - new Date(st.final.reviewedAt) < 24 * 3600 * 1000;
+    }).map((c) => c.symbol);
+    const symbols = pickRolling({ held, caught, candidates: buyable, research, gpt, skip: new Set([...claims.keys(), ...fresh]) });
     for (const s of symbols) claims.set(s.symbol, Date.now() + 50 * 60 * 1000);
     return Response.json({ ...window, run: true, symbols });
   }
