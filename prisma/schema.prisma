@@ -303,6 +303,27 @@ model ResearchSynthesis {
   reviewedAt   DateTime
 }
 
+// The signal journal (lib/journal.mjs, lib/journal-run.js): every BUY of the stock catcher followed after the signal,
+// with the state at the signal, to learn which conditions make a better entry.
+model SignalOutcome {
+  id        Int      @id @default(autoincrement())
+  symbol    String
+  date      String   // the signal's market date
+  kind      String   // buy | live | idea
+  theme     String   @default("")
+  entry     Float
+  stop      Float
+  context   String   // JSON: verdict (Claude + ChatGPT at the signal), rsi, dist200, fromHigh, rel63, spyUp
+  status    String   // open | closed
+  r15       Float?   // one TP at 1.5R, in R
+  rRaise    Float?   // the raised SL (lib/trailing.mjs), in R
+  nowR      Float    @default(0)
+  maxR      Float    @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([symbol, date])
+}
+
 // An alert shown on the home and invest pages until dismissed (lib/alerts.js).
 model Alert {
   id        Int      @id @default(autoincrement())

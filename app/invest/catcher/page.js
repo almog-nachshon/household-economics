@@ -8,6 +8,7 @@ import { accountUsd, lastPrice } from "@/lib/catcher-live";
 import { brokerState } from "@/lib/ibkr";
 import OrderPlan from "@/components/OrderPlan";
 import MorningBrief from "@/components/MorningBrief";
+import SignalJournal from "@/components/SignalJournal";
 
 export const metadata = { title: "לוכד המניות" };
 export const dynamic = "force-dynamic";
@@ -86,6 +87,10 @@ export default async function CatcherPage() {
 
       <Suspense fallback={<section className="card" id="brief"><h2>📋 סטטוס לפני הפתיחה</h2><p className="label">מחשב…</p></section>}>
         <MorningBrief />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <SignalJournal />
       </Suspense>
 
       <section className="card">
