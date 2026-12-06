@@ -10,6 +10,7 @@
 # 3. A condition counts only if it helps in 2010-2018 AND in 2019-2026, which it never saw (the same rule the indicator
 #    itself was chosen by, docs/indicator-test.md). Computed on all CPU cores.
 import json, os, pickle, sys
+sys.stdout.reconfigure(encoding="utf-8")
 from multiprocessing import Pool
 import numpy as np
 import pandas as pd
