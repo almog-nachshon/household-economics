@@ -37,12 +37,13 @@ function Where({ s }) {
 export default async function CatcherPage() {
   const run = await db.catcherRun.findFirst({ orderBy: { at: "desc" } });
   const today = run ? (await db.catcherSignal.findMany({ where: { date: run.date } })).map(parse) : [];
-  const earlier = run ? (await db.catcherSignal.findMany({ where: { kind: "buy", date: { lt: run.date } }, orderBy: { date: "desc" }, take: 30 })).map(parse) : [];
+  const earlier = run ? (await db.catcherSignal.findMany({ where: { kind: "buy", date: { lt: run.date } }, orderBy: { date: "desc" }, take: 60 })).map(parse).filter((s) => !s.d.weak).slice(0, 30) : [];
   const research = await researchVerdicts(); // Claude and ChatGPT combined
   const themes = run ? JSON.parse(run.themes) : [];
   const rank = new Map(themes.map((t, i) => [t.key, i]));
   const byTheme = (a, b) => (rank.get(a.theme) ?? 99) - (rank.get(b.theme) ?? 99);
-  const buys = today.filter((s) => s.kind === "buy").sort((a, b) => (a.d.rank ?? 999) - (b.d.rank ?? 999) || byTheme(a, b));
+  const weakCount = today.filter((s) => s.kind === "buy" && s.d.weak).length; // only strong BUYs are listed
+  const buys = today.filter((s) => s.kind === "buy" && !s.d.weak).sort((a, b) => (a.d.rank ?? 999) - (b.d.rank ?? 999) || byTheme(a, b));
   const sells = today.filter((s) => s.kind === "sell" || s.kind === "strongSell");
   const mine = (s) => (themeName(s.theme) || s.d.held || s.d.candidate ? 0 : 1);
   const nearAll = today.filter((s) => s.kind === "near").sort((a, b) => mine(a) - mine(b) || a.d.distance - b.d.distance);
@@ -50,7 +51,7 @@ export default async function CatcherPage() {
   const verdict = { buy: "🟢 לקנות", wait: "🟡 לחכות", sell: "🔴 למכור" };
   const watch = run ? JSON.parse(run.watch ?? "[]") : [];
   const liveDay = (await db.catcherSignal.findFirst({ where: { kind: "live" }, orderBy: { date: "desc" } }))?.date;
-  const live = liveDay ? (await db.catcherSignal.findMany({ where: { kind: "live", date: liveDay }, orderBy: { createdAt: "desc" } })).map(parse) : [];
+  const live = liveDay ? (await db.catcherSignal.findMany({ where: { kind: "live", date: liveDay }, orderBy: { createdAt: "desc" } })).map(parse).filter((s) => !s.d.weak) : [];
   const ideaDay = (await db.catcherSignal.findFirst({ where: { kind: "idea" }, orderBy: { date: "desc" } }))?.date;
   const ideas = ideaDay ? (await db.catcherSignal.findMany({ where: { kind: "idea", date: ideaDay } })).map(parse).sort((a, b) => (a.d.verdict === "buy" ? 0 : 1) - (b.d.verdict === "buy" ? 0 : 1) || b.d.score - a.d.score) : [];
   // Order plans at today's price with the live account: the BUYs of the last scan, today's live breakouts and the
@@ -145,6 +146,7 @@ export default async function CatcherPage() {
 
       <section className="card">
         <h2>▲ קנייה היום ({buys.length})</h2>
+        {weakCount ? <p className="label">עוד {weakCount} קניות חלשות (חלשות מ-SPY ב-3 חודשים או שקטות מדי) לא מוצגות ולא נשלחות. הן נשמרות ביומן האיתותים.</p> : null}
         {buys.length ? (
           <div className="table-scroll">
             <table>

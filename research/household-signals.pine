@@ -15,7 +15,7 @@ len = input.int(20, "חלון פריצה (נרות) · Breakout window", minval 
 trendLen = input.int(200, "קו מגמה ארוך (EMA) · Long trend", minval = 50, maxval = 400, group = gSignal)
 buyAboveTrend = input.bool(true, "קנייה רק מעל הקו הצהוב · Buy only above the long trend", group = gSignal)
 alertNow = input.bool(false, "התראה מיידית בנר פתוח (עלולה להתבטל) · Alert immediately", group = gSignal)
-onlyStrong = input.bool(false, "רק קנייה חזקה (בלי ⚠) · Strong BUYs only", group = gSignal)
+onlyStrong = input.bool(true, "רק קנייה חזקה (בלי ⚠) · Strong BUYs only", group = gSignal)
 gLook = "תצוגה · Display"
 showFill = input.bool(true, "צביעה בין המחיר לקו · Shade to the trail", group = gLook)
 showZones = input.bool(true, "תוכנית עסקה בקנייה (כניסה, SL, TP) · Trade plan", group = gLook)
