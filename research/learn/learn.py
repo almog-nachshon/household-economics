@@ -10,7 +10,7 @@
 # 3. A condition counts only if it helps in 2010-2018 AND in 2019-2026, which it never saw (the same rule the indicator
 #    itself was chosen by, docs/indicator-test.md). Computed on all CPU cores.
 import json, os, pickle, sys
-sys.stdout.reconfigure(encoding="utf-8")
+if sys.stdout: sys.stdout.reconfigure(encoding="utf-8")
 from multiprocessing import Pool
 import numpy as np
 import pandas as pd
@@ -43,8 +43,8 @@ def exit_tp(o, h, l, c, i, sl, tp):
     j = min(i + MAXH, len(c) - 1)
     return c[j], j
 
-def exit_raise(o, h, l, c, i, e, sl, r):
-    tp = e + 1.5 * r
+def exit_raise(o, h, l, c, i, e, sl, r, first=1.5):
+    tp = e + first * r
     for j in range(i + 1, min(i + 1 + MAXH, len(c))):
         if o[j] <= sl: return o[j], j
         if l[j] <= sl: return sl, j
@@ -62,18 +62,20 @@ def exit_sell(o, h, l, c, lo20, i, sl):
     return c[j], j
 
 MARKET = None
+P = {"n": 20, "tp": 1.5, "ema": 200}
 
-def init(market):
-    global MARKET
+def init(market, params=None):
+    global MARKET, P
     MARKET = market
+    if params: P = {**P, **params}
 
 def trades_of(args):
     sym, d, sector = args
     if len(d) < 300: return []
     o, h, l, c, v = (d[k].to_numpy(float) for k in "ohlcv")
-    hi20 = pd.Series(h).rolling(20).max().shift(1).to_numpy()
-    lo20 = pd.Series(l).rolling(20).min().shift(1).to_numpy()
-    e200 = ema(c, 200); rs = rsi(c); a = atr(h, l, c)
+    hi20 = pd.Series(h).rolling(P["n"]).max().shift(1).to_numpy()
+    lo20 = pd.Series(l).rolling(P["n"]).min().shift(1).to_numpy()
+    e200 = ema(c, P["ema"]); rs = rsi(c); a = atr(h, l, c)
     vol50 = pd.Series(v).rolling(50).mean().shift(1).to_numpy()
     ret63 = c / np.r_[np.full(63, np.nan), c[:-63]] - 1
     ret126 = c / np.r_[np.full(126, np.nan), c[:-126]] - 1
@@ -91,8 +93,8 @@ def trades_of(args):
         if not (e > sl > 0): continue
         r = e - sl
         costR = COST * e / r
-        x1, j1 = exit_tp(o, h, l, c, i, sl, e + 1.5 * r)
-        x2, j2 = exit_raise(o, h, l, c, i, e, sl, r)
+        x1, j1 = exit_tp(o, h, l, c, i, sl, e + P["tp"] * r)
+        x2, j2 = exit_raise(o, h, l, c, i, e, sl, r, P["tp"])
         x3, j3 = exit_sell(o, h, l, c, lo20, i, sl)
         mk = m.iloc[i]
         out.append({

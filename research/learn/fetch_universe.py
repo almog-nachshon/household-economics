@@ -8,7 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 
 OUT = sys.argv[1]
-CACHE = os.path.join(OUT, "px")
+FULL = len(sys.argv) > 2 and sys.argv[2] == "full"  # the whole history Yahoo has (deep.py), not only from 2010
+CACHE = os.path.join(OUT, "px_full" if FULL else "px")
 os.makedirs(CACHE, exist_ok=True)
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 
@@ -22,14 +23,14 @@ universe = {r["symbol"]: {"sector": r.get("sector") or "", "industry": r.get("in
 src = open(os.path.join(ROOT, "lib", "investment-candidates.mjs"), encoding="utf-8").read()
 for s in re.findall(r'\["([A-Z0-9.^-]+)", "', src):
     universe.setdefault(s, {"sector": "", "industry": ""})
-for s in ["SPY", "QQQ", "IWM"]:
+for s in ["SPY", "QQQ", "IWM"] + (["^GSPC"] if FULL else []):  # the S&P 500 index: the market before SPY (1993)
     universe.setdefault(s, {"sector": "index", "industry": ""})
 
 def get(s):
     path = os.path.join(CACHE, f"{s}.pkl")
     if os.path.exists(path) and time.time() - os.path.getmtime(path) < 86400:
         return s, True
-    u = f"https://query1.finance.yahoo.com/v8/finance/chart/{s.replace('.', '-')}?period1=1262304000&period2=1830297600&interval=1d"
+    u = f"https://query1.finance.yahoo.com/v8/finance/chart/{s.replace('.', '-').replace('^', '%5E')}?period1={0 if FULL else 1262304000}&period2=1830297600&interval=1d"
     for attempt in range(3):
         try:
             r = json.loads(curl(u))["chart"]["result"][0]
