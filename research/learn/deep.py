@@ -3,7 +3,7 @@
 # Usage: python deep.py <data dir>      (pythonw from the Windows task "Household Economics Deep Learning")
 # - Lowest CPU priority (idle class, inherited by the worker processes), so anything the user runs comes first.
 # - Pause: a file named "pause" in the data dir. The loop waits between steps while it is there.
-# - Each round: the whole price history Yahoo has (fetch_universe.py full, refreshed once a day), then the indicator's
+# - Each round: the price history from 2000 (the user's choice), half the cores (fetch_universe.py full, refreshed once a day), then the indicator's
 #   BUYs by decade from the newest back to the oldest, then variants of the rule (Donchian length, first TP, EMA) on
 #   every decade. A finding that is real holds in every decade, not only in the one it was found in.
 # - Results go to <data>/deep/ (summary.md, results.json), outside the repo. Indicator changes from them go through
@@ -21,7 +21,9 @@ import learn  # noqa: E402
 DATA = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.environ["LOCALAPPDATA"], "Household Economics", "learn")
 OUT = os.path.join(DATA, "deep")
 PAUSE = os.path.join(DATA, "pause")
-DECADES = [2020, 2010, 2000, 1990, 1980, 1970]
+DECADES = [2020, 2010, 2000]  # from 2000 only, the user's choice of 2026-12-06: older markets were different
+SINCE = pd.Timestamp("1999-01-01")  # a year before 2000 for the EMA 200 and the 52-week high
+WORKERS = max(2, (os.cpu_count() or 4) // 2)  # half the cores, so the PC stays responsive (the user's request)
 VARIANTS = [{"n": n, "tp": tp, "ema": e} for n in (20, 10, 30, 55) for tp in (1.5, 1.0, 2.0, 3.0) for e in (200, 100, 150)]
 EXITS = ("tp15", "raise", "sell")
 
@@ -59,13 +61,16 @@ def load(state):
     px = {}
     folder = os.path.join(DATA, "px_full")
     for f in os.listdir(folder):
-        px[f[:-4]] = pickle.load(open(os.path.join(folder, f), "rb"))
+        d = pickle.load(open(os.path.join(folder, f), "rb"))
+        d = d[d.index >= SINCE]
+        if len(d) >= 300:
+            px[f[:-4]] = d
     return universe, px
 
 def trades(px, universe, params):
     market = learn.market_frame(px["^GSPC"])  # the index, back to the 1920s (SPY starts in 1993); "SPY" in the report
     jobs = [(s, d, universe.get(s, {}).get("sector", "")) for s, d in px.items() if s not in ("SPY", "QQQ", "IWM", "^GSPC")]
-    with Pool(os.cpu_count(), initializer=learn.init, initargs=(market, params)) as pool:
+    with Pool(WORKERS, initializer=learn.init, initargs=(market, params)) as pool:
         rows = [t for part in pool.imap_unordered(learn.trades_of, jobs, chunksize=8) for t in part]
     return pd.DataFrame(rows)
 
@@ -131,7 +136,7 @@ def main():
     state_path = os.path.join(OUT, "results.json")
     results = json.load(open(state_path, encoding="utf-8")) if os.path.exists(state_path) else {}
     results.setdefault("variants", {})
-    log(f"start, {os.cpu_count()} cores, idle priority")
+    log(f"start, {WORKERS} of {os.cpu_count()} cores, idle priority, from 2000")
     while True:
         try:
             wait_if_paused()
@@ -148,6 +153,7 @@ def main():
                 json.dump(results, open(state_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
                 report(results)
                 log(f"{key}: {len(T):,} BUYs in {time.time() - t0:.0f}s")
+                time.sleep(60)  # a breather between variants
             log("round done, the next one with tomorrow's prices")
             while time.time() - results["fetched"] < 86400:
                 wait_if_paused()
