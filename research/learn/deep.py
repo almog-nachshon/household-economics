@@ -103,9 +103,9 @@ def report(results):
          f"עודכן {time.strftime('%Y-%m-%d %H:%M')}. כל איתותי הקנייה של האינדיקטור בכל ההיסטוריה שיש ל-Yahoo, "
          "התוצאה ב-R אחרי עלויות. ממצא אמיתי מחזיק בכל עשור. הטיית שורדים גדלה ככל שהולכים אחורה "
          "(רק חברות שקיימות היום), ולכן להשוות בין תנאים ולא להסתמך על המספר המוחלט.", ""]
-    base = results.get("variants", {}).get("n20-tp1.5-ema200")
+    base = results.get("variants", {}).get("n20-tp3.0-ema100")
     if base:
-        L += ["## הכלל של היום (20, TP ב-1.5R, EMA 200) לפי עשור", "",
+        L += ["## הכלל של היום (20, TP ב-3R, EMA 100) לפי עשור", "",
               "| עשור | איתותים | מניות | TP אחד | SL עולה | עד המכירה | ✓ חזקה | ⚠ חלשה | RSI 70+ | RSI מתחת | SPY עולה | SPY יורד |",
               "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
         for d, r in base.items():
@@ -125,7 +125,7 @@ def report(results):
               "|---|---:|" + "---:|" * len(DECADES)]
         for worst, key, dec in sorted(rows, reverse=True):
             cells = " | ".join(fmt(dec.get(str(d), {}).get("raise")) for d in DECADES)
-            mark = " ←היום" if key == "n20-tp1.5-ema200" else ""
+            mark = " ←היום" if key == "n20-tp3.0-ema100" else ""
             L.append(f"| {key}{mark} | {worst:+.2f}R | {cells} |")
         L.append("")
     open(os.path.join(OUT, "summary.md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
