@@ -19,6 +19,8 @@ gLook = "תצוגה · Display"
 showFill = input.bool(true, "צביעה בין המחיר לקו · Shade to the trail", group = gLook)
 showZones = input.bool(true, "תוכנית עסקה בקנייה (כניסה, SL, TP) · Trade plan", group = gLook)
 tpR = input.float(1.5, "TP: פי כמה מהסיכון (R) · Take profit in R", minval = 0.5, maxval = 5, step = 0.5, group = gLook)
+trailOn = input.bool(true, "אחרי ה-TP: ה-SL עולה ו-TP הבא · Trail past the TP", group = gLook)
+stepR = input.float(1.0, "צעד הגרירה (R) · Trail step in R", minval = 0.5, maxval = 3, step = 0.5, group = gLook)
 showLevels = input.bool(true, "קווים רוחביים (תמיכה והתנגדות) · Horizontal levels", group = gLook)
 pivotLen = input.int(10, "רגישות הקווים הרוחביים · Level pivot bars", minval = 3, maxval = 50, group = gLook)
 levelCount = input.int(3, "כמה קווים מכל סוג · Levels per side", minval = 1, maxval = 10, group = gLook)
@@ -27,6 +29,7 @@ showTable = input.bool(true, "טבלת מצב · Status table", group = gLook)
 UP = #00e5ff
 DOWN = #ff4fa3
 TREND = #ffd600
+GREEN = #00c48c
 price(float x) => na(x) ? "—" : str.tostring(x, format.mintick)
 pct(float x) => na(x) ? "—" : str.tostring(x, "#.##") + "%"
 
@@ -47,21 +50,56 @@ strongSell = sell and close < trend
 var float entry = na
 var float stop = na
 var float target = na
+var float risk = na
+var float tStop = na
+var int steps = 0
+var bool trailedOut = false
 var int lastTime = na
 var float lastPrice = na
 var string lastSignal = na
 if buy
     entry := close
     stop := lo
+    risk := close > lo ? close - lo : na
     target := close > lo ? close + tpR * (close - lo) : na
+    tStop := lo
+    steps := 0
+    trailedOut := false
 if flipDown
     entry := na
     stop := na
     target := na
-if buy or sell
+    risk := na
+    tStop := na
+    steps := 0
+    trailedOut := false
+
+// ---- past the TP (the site's rule, lib/trailing.mjs, the user's request of 2026-12-05): instead of selling at the TP,
+// each close at or above it raises the SL to that TP minus one step and moves the TP one step up (1.5R, 2.5R, 3.5R...;
+// the first step locks +0.5R). The stop never goes down; a close under a raised stop ends the trade.
+stepped = false
+trailExit = false
+if trailOn and not na(target) and not na(risk) and dir == 1 and not buy
+    if steps > 0 and close < tStop
+        trailExit := true
+    else
+        while close >= target
+            tStop := math.max(tStop, target - stepR * risk)
+            target += stepR * risk
+            steps += 1
+            stepped := true
+if buy or sell or trailExit
     lastTime := time_close
     lastPrice := close
-    lastSignal := buy ? ui("BUY", "קנייה") : strongSell ? ui("Strong SELL", "מכירה חזקה") : ui("SELL", "מכירה")
+    lastSignal := buy ? ui("BUY", "קנייה") : trailExit ? ui("Raised SL", "SL שעלה") : strongSell ? ui("Strong SELL", "מכירה חזקה") : ui("SELL", "מכירה")
+exitPrice = close
+exitStop = tStop
+if trailExit
+    entry := na
+    target := na
+    risk := na
+    steps := 0
+    trailedOut := true
 
 // ---- lines and shading ----
 trail = dir == 1 ? lo : dir == -1 ? hi : na
@@ -74,6 +112,10 @@ plot(trend, "קו מגמה ארוך · EMA", color = TREND, linewidth = 2)
 // ---- BUY / SELL labels with the price ----
 if buy
     label.new(bar_index, low, "▲ " + ui("BUY ", "קנייה ") + price(close), yloc = yloc.belowbar, style = label.style_label_up, color = UP, textcolor = #0b1220, size = size.normal)
+if stepped
+    label.new(bar_index, high, "TP ✓ · SL ↑ " + price(tStop), yloc = yloc.abovebar, style = label.style_label_down, color = GREEN, textcolor = #0b1220, size = size.small)
+if trailExit
+    label.new(bar_index, high, "✕ " + ui("Raised SL ", "SL שעלה ") + price(exitPrice), yloc = yloc.abovebar, style = label.style_label_down, color = #f23645, textcolor = color.white, size = size.normal)
 if sell
     label.new(bar_index, high, "▼ " + (strongSell ? ui("SELL! ", "מכירה חזקה ") : ui("SELL ", "מכירה ")) + price(close), yloc = yloc.abovebar, style = label.style_label_down, color = strongSell ? #ff1744 : DOWN, textcolor = color.white, size = size.normal)
 
@@ -85,7 +127,6 @@ var box tpBox = na
 var box slBox = na
 var array<line> planLines = array.new<line>()
 var array<label> planTags = array.new<label>()
-GREEN = #00c48c
 planLevel(float y, color tint, string tag) =>
     planLines.push(line.new(bar_index, y, bar_index + 5, y, color = color.new(tint, 20), style = line.style_dashed))
     planTags.push(label.new(bar_index + 5, y, tag + "  " + price(y), style = label.style_label_left, color = tint, textcolor = color.white, size = size.small))
@@ -98,15 +139,33 @@ if showZones and buy and close > lo
     planLevel(close + tpR * r, GREEN, "★ TP")
     planLevel(close, #2962ff, "▶ " + ui("Entry", "כניסה"))
     planLevel(lo, #f23645, "✕ SL")
+// Past the TP the plan follows the trail: the TP line and tag move up to the next TP, the SL line up to the raised stop,
+// and the zone between the entry and a stop above it turns green (profit locked in).
+if showZones and stepped and not na(tpBox) and planLines.size() == 3
+    planLines.get(0).set_y1(target)
+    planLines.get(0).set_y2(target)
+    planTags.get(0).set_y(target)
+    planTags.get(0).set_text("★ TP" + str.tostring(steps + 1) + "  " + price(target))
+    planLines.get(2).set_y1(tStop)
+    planLines.get(2).set_y2(tStop)
+    planTags.get(2).set_y(tStop)
+    planTags.get(2).set_text("✕ SL ↑  " + price(tStop))
+    box.set_top(tpBox, target)
+    if tStop < entry
+        box.set_bottom(slBox, tStop)
+    else
+        box.set_top(slBox, tStop)
+        box.set_bottom(slBox, entry)
+        box.set_bgcolor(slBox, color.new(GREEN, 65))
 if not na(tpBox)
-    rightEdge = dir == 1 ? bar_index + 5 : bar_index
+    rightEdge = dir == 1 and not trailExit ? bar_index + 5 : bar_index
     box.set_right(tpBox, rightEdge)
     box.set_right(slBox, rightEdge)
     for ln in planLines
         ln.set_x2(rightEdge)
     for tg in planTags
         tg.set_x(rightEdge)
-    if dir != 1
+    if dir != 1 or trailExit
         tpBox := na
         slBox := na
 
@@ -131,9 +190,15 @@ if showLevels and not na(pl)
 // ---- alerts: one alert with "Any alert() function call" sends these ----
 alertcondition(buy and barstate.isconfirmed, "BUY · קנייה", "{{ticker}} BUY / קנייה {{close}}")
 alertcondition(sell and barstate.isconfirmed, "SELL · מכירה", "{{ticker}} SELL / מכירה {{close}}")
+alertcondition(stepped and barstate.isconfirmed, "TP · SL raised · הסטופ עלה", "{{ticker}} TP reached, SL raised / הגיע ל-TP, הסטופ עלה {{close}}")
+alertcondition(trailExit and barstate.isconfirmed, "Raised SL exit · יציאה ב-SL שעלה", "{{ticker}} raised SL exit / יציאה ב-SL שעלה {{close}}")
 freq = alertNow ? alert.freq_once_per_bar : alert.freq_once_per_bar_close
 if buy
     alert(syminfo.ticker + " · " + timeframe.period + " · BUY / קנייה " + price(close) + " · SL " + price(lo) + " · TP " + price(target), freq)
+if stepped
+    alert(syminfo.ticker + " · " + timeframe.period + " · TP ✓ / הגיע ל-TP · SL ↑ " + price(tStop) + " · " + ui("next TP ", "TP הבא ") + price(target), freq)
+if trailExit
+    alert(syminfo.ticker + " · " + timeframe.period + " · " + ui("Exit at the raised SL ", "יציאה ב-SL שעלה ") + price(exitPrice) + " (SL " + price(exitStop) + ")", freq)
 if sell
     alert(syminfo.ticker + " · " + timeframe.period + (strongSell ? " · SELL! / מכירה חזקה " : " · SELL / מכירה ") + price(close), freq)
 
@@ -165,10 +230,11 @@ swatch(int r, string mark, color tint, string name) =>
 // tested and has no edge (research/indicators/midtrend.py), so a rise without a fresh BUY is still "wait".
 live = barstate.isrealtime and not barstate.isconfirmed
 nowBuy = buy or (live and buy[1])
-nowSell = sell or (live and sell[1])
+nowSell = sell or (live and sell[1]) or trailExit or (live and trailExit[1])
 holding = dir == 1 and not na(entry)
 action = nowBuy ? ui("BUY", "לקנות") : nowSell ? ui("SELL", "למכור") : ui("WAIT", "להמתין")
-actionNote = nowBuy ? ui("a fresh breakout above the yellow line", "פריצה טרייה מעל הקו הצהוב") : nowSell ? (strongSell or (live and strongSell[1]) ? ui("strong: below the yellow line too", "חזקה: גם מתחת לקו הצהוב") : ui("a close under the 20-candle low", "סגירה מתחת לשפל 20 הנרות")) : holding ? ui("in a trade: hold above the stop", "בעסקה: מחזיקים מעל הסטופ") : ui("no position: wait for the next BUY", "בלי פוזיציה: מחכים לקנייה הבאה")
+trailNow = trailExit or (live and trailExit[1])
+actionNote = nowBuy ? ui("a fresh breakout above the yellow line", "פריצה טרייה מעל הקו הצהוב") : trailNow ? ui("a close under the raised stop: take the profit", "סגירה מתחת לסטופ שעלה: לממש את הרווח") : nowSell ? (strongSell or (live and strongSell[1]) ? ui("strong: below the yellow line too", "חזקה: גם מתחת לקו הצהוב") : ui("a close under the 20-candle low", "סגירה מתחת לשפל 20 הנרות")) : holding and steps > 0 ? ui("in a trade past TP", "בעסקה אחרי TP") + str.tostring(steps) + ui(": the SL is raised to ", ": ה-SL עלה ל-") + price(tStop) : holding ? ui("in a trade: hold above the stop", "בעסקה: מחזיקים מעל הסטופ") : dir == 1 and trailedOut ? ui("profit taken at the raised SL: wait for the next BUY", "מומש ב-SL שעלה: מחכים לקנייה הבאה") : ui("no position: wait for the next BUY", "בלי פוזיציה: מחכים לקנייה הבאה")
 actionColor = nowBuy ? UP : nowSell ? #ff1744 : #fbbf24
 
 if barstate.islast and showTable
@@ -177,10 +243,11 @@ if barstate.islast and showTable
     row(1, ui("Why", "למה"), actionNote, actionColor)
     row(2, ui("Entry price", "מחיר כניסה"), holding or nowBuy ? price(entry) + (na(lastTime) ? "" : "  ·  " + str.format_time(lastTime, "dd/MM/yy", "Asia/Jerusalem")) : "—", UP)
     if dir == 1
-        row(3, ui("Exit if a candle closes below", "מחיר יציאה (סגירה מתחת ל-)"), price(lo) + "  (" + pct(100 * (lo / close - 1)) + ")", DOWN)
+        exitAt = holding and steps > 0 ? math.max(lo, tStop) : lo
+        row(3, ui("Exit if a candle closes below", "מחיר יציאה (סגירה מתחת ל-)"), price(exitAt) + "  (" + pct(100 * (exitAt / close - 1)) + ")" + (holding and steps > 0 and tStop >= lo ? ui("  · raised SL", "  · SL שעלה") : ""), DOWN)
     else
         row(3, ui("Buy if a candle closes above", "קנייה אם נר נסגר מעל"), price(hi) + (buyAboveTrend and close < trend ? ui(" and above the yellow line", " וגם מעל הקו הצהוב") : ""), UP)
-    row(4, "TP (" + str.tostring(tpR) + "R)", holding or nowBuy ? price(target) + "  (" + pct(100 * (target / entry - 1)) + ")" : dir == 1 ? ui("no BUY in this rise (turned below the yellow line)", "אין קנייה בעלייה הזו (התהפכה מתחת לקו הצהוב)") : "—", dir == 1 and not holding ? #fbbf24 : GREEN)
+    row(4, steps > 0 ? "TP" + str.tostring(steps + 1) + " (" + str.tostring(tpR + steps * stepR) + "R)" : "TP (" + str.tostring(tpR) + "R)", holding or nowBuy ? price(target) + "  (" + pct(100 * (target / entry - 1)) + ")" : dir == 1 and trailedOut ? ui("taken at the raised SL", "מומש ב-SL שעלה") : dir == 1 ? ui("no BUY in this rise (turned below the yellow line)", "אין קנייה בעלייה הזו (התהפכה מתחת לקו הצהוב)") : "—", dir == 1 and not holding and not trailedOut ? #fbbf24 : GREEN)
     row(5, ui("Profit since entry", "רווח מאז הכניסה"), holding ? pct(100 * (close / entry - 1)) : "—", holding and close >= entry ? UP : DOWN)
     row(6, ui("Last signal", "איתות אחרון"), na(lastSignal) ? "—" : lastSignal + " " + price(lastPrice) + "  ·  " + str.format_time(lastTime, "dd/MM/yy HH:mm", "Asia/Jerusalem"), na(lastSignal) ? color.white : str.contains(lastSignal, "BUY") or str.contains(lastSignal, "קנייה") ? UP : DOWN)
     row(7, ui("Direction · now / daily / weekly", "כיוון · עכשיו / יומי / שבועי"), dirText(dir) + "  ·  " + (intraday ? dirText(dayDir) : "—") + "  ·  " + dirText(weekDir), dirColor(dir))
@@ -194,7 +261,7 @@ if barstate.islast and showTable
     swatch(11, "━━", UP, ui("trail in a rise = the exit line", "קו בעלייה = קו היציאה"))
     swatch(12, "━━", DOWN, ui("trail in a fall = the line to break for a BUY", "קו בירידה = הקו לפריצה לקנייה"))
     swatch(13, "━━", TREND, ui("yellow = long trend (EMA ", "צהוב = מגמה ארוכה (EMA ") + str.tostring(trendLen) + ")")
-    swatch(14, "███", GREEN, ui("profit zone up to the TP", "אזור רווח עד ה-TP"))
+    swatch(14, "███", GREEN, ui("profit zone up to the TP (past it: the next TP, the SL trails)", "אזור רווח עד ה-TP (אחריו: TP הבא, וה-SL עולה)"))
     swatch(15, "███", #f23645, ui("risk zone down to the SL", "אזור סיכון עד ה-SL"))
     swatch(16, "▶", #2962ff, ui("blue tag = entry price", "תגית כחולה = מחיר הכניסה"))
     swatch(17, "╍╍", #9fb0c8, ui("dashed: support (turquoise), resistance (pink)", "מקווקו: תמיכה (טורקיז), התנגדות (ורוד)"))
