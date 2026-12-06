@@ -3,8 +3,8 @@ indicator("בית 2030 · קנייה ומכירה", shorttitle = "בית 2030", 
 // One indicator for buying and selling. The core was chosen by the test in research/indicators/test.py (results in
 // docs/indicator-test.md): of 11 popular BUY/SELL indicators on 127 symbols, 2010-2026, only the 20-candle Donchian
 // breakout beat "buy on any day" in both the fitting years (2010-2018) and the untouched years (2019-2026).
-// BUY = a close above the highest high of the previous 20 candles, above the long trend (EMA 200).
-// SELL = a close below the lowest low of the previous 20 candles; below the EMA 200 it is marked strong.
+// BUY = a close above the highest high of the previous 20 candles, above the long trend (EMA 100; 200 until 2026-12-06).
+// SELL = a close below the lowest low of the previous 20 candles; below the EMA it is marked strong.
 // The trail line is that stop (the 20-candle low in an uptrend, the 20-candle high in a downtrend).
 // The edge is small (about 2 points over 54%): a guide, not a prediction.
 
@@ -12,14 +12,14 @@ hebrew = input.string("עברית", "שפה · Language", options = ["עברית
 ui(string english, string he) => hebrew ? he : english
 gSignal = "איתותים · Signals"
 len = input.int(20, "חלון פריצה (נרות) · Breakout window", minval = 5, maxval = 100, group = gSignal)
-trendLen = input.int(200, "קו מגמה ארוך (EMA) · Long trend", minval = 50, maxval = 400, group = gSignal)
+trendLen = input.int(100, "קו מגמה ארוך (EMA) · Long trend", minval = 50, maxval = 400, group = gSignal)
 buyAboveTrend = input.bool(true, "קנייה רק מעל הקו הצהוב · Buy only above the long trend", group = gSignal)
 alertNow = input.bool(false, "התראה מיידית בנר פתוח (עלולה להתבטל) · Alert immediately", group = gSignal)
 onlyStrong = input.bool(true, "רק קנייה חזקה (בלי ⚠) · Strong BUYs only", group = gSignal)
 gLook = "תצוגה · Display"
 showFill = input.bool(true, "צביעה בין המחיר לקו · Shade to the trail", group = gLook)
 showZones = input.bool(true, "תוכנית עסקה בקנייה (כניסה, SL, TP) · Trade plan", group = gLook)
-tpR = input.float(1.5, "TP: פי כמה מהסיכון (R) · Take profit in R", minval = 0.5, maxval = 5, step = 0.5, group = gLook)
+tpR = input.float(3.0, "TP: פי כמה מהסיכון (R) · Take profit in R", minval = 0.5, maxval = 5, step = 0.5, group = gLook)
 trailOn = input.bool(true, "אחרי ה-TP: ה-SL עולה ו-TP הבא · Trail past the TP", group = gLook)
 stepR = input.float(1.0, "צעד הגרירה (R) · Trail step in R", minval = 0.5, maxval = 3, step = 0.5, group = gLook)
 showLevels = input.bool(true, "קווים רוחביים (תמיכה והתנגדות) · Horizontal levels", group = gLook)
@@ -91,8 +91,8 @@ if flipDown
     trailedOut := false
 
 // ---- past the TP (the site's rule, lib/trailing.mjs, the user's request of 2026-12-05): instead of selling at the TP,
-// each close at or above it raises the SL to that TP minus one step and moves the TP one step up (1.5R, 2.5R, 3.5R...;
-// the first step locks +0.5R). The stop never goes down; a close under a raised stop ends the trade.
+// each close at or above it raises the SL to that TP minus one step and moves the TP one step up (3R, 4R, 5R...;
+// the first step locks +2R). The stop never goes down; a close under a raised stop ends the trade.
 stepped = false
 trailExit = false
 if trailOn and not na(target) and not na(risk) and dir == 1 and not buy
@@ -136,7 +136,8 @@ if sell
     label.new(bar_index, high, "▼ " + (strongSell ? ui("SELL! ", "מכירה חזקה ") : ui("SELL ", "מכירה ")) + price(close), yloc = yloc.abovebar, style = label.style_label_down, color = strongSell ? #ff1744 : DOWN, textcolor = color.white, size = size.normal)
 
 // ---- the trade plan on each BUY, like a Long Position tool: Entry, SL at the stop of the signal candle (risk = R),
-// one TP at 1.5R (one bracket order is what IBKR through TradingView takes; in the backtest 1.5R was at least as good as
+// one TP at 3R (from 2026-12-06 by the learning study, research/learn/deep.py: per trade and per day held it beat 1.5R in
+// every decade since 2000; one bracket order is what IBKR through TradingView takes. Before, 1.5R was at least as good as
 // any other single TP and as the 1/2/3R split, docs/indicator-test.md), dashed lines with tags on the right. It grows
 // while the trend lasts and freezes at the SELL.
 var box tpBox = na

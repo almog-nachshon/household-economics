@@ -22,14 +22,14 @@ export default async function SignalJournal() {
     <section className="card" id="journal">
       <h2>📒 יומן האיתותים: מה קרה אחרי כל כניסה</h2>
       <p className="label">
-        כל איתות קנייה נשמר עם המצב שלו באותו רגע, ובכל לילה מתעדכן מה קרה: TP ב-1.5R, או ה-SL שעולה אחרי ה-TP (כמו באתר).
+        כל איתות קנייה נשמר עם המצב שלו באותו רגע, ובכל לילה מתעדכן מה קרה: TP ב-3R, או ה-SL שעולה אחרי ה-TP (כמו באתר).
         פתוחים עכשיו: {open.length}. נסגרו: {closed.length}.
         {closed.length < ENOUGH && ` עוד אין מספיק עסקאות סגורות למסקנה (צריך ${ENOUGH} לפחות בכל קבוצה).`}
       </p>
       {closed.length > 0 && (
         <div className="table-scroll">
           <table>
-            <thead><tr><th>לפי</th><th>קבוצה</th><th>עסקאות</th><th>הצלחה</th><th>ממוצע (SL עולה)</th><th>ממוצע (TP ב-1.5R)</th></tr></thead>
+            <thead><tr><th>לפי</th><th>קבוצה</th><th>עסקאות</th><th>הצלחה</th><th>ממוצע (SL עולה)</th><th>ממוצע (TP ב-3R)</th></tr></thead>
             <tbody>
               {sections.flatMap(([title, key]) => journalSummary(closed, key).map((g, i) => (
                 <tr key={`${title}:${g.name}`} style={g.n < ENOUGH ? { opacity: 0.6 } : undefined}>

@@ -1,5 +1,5 @@
 // How to enter one stock catcher BUY at today's price (lib/catcher.mjs orderPlan): the quantity by the 1% rule from the
-// IBKR account (refreshed every hour), the Limit price, and one bracket order with one take profit (1.5R) and the stop
+// IBKR account (refreshed every hour), the Limit price, and one bracket order with one take profit (3R) and the stop
 // loss, which is what IBKR through TradingView takes; the order panel steps open below.
 const n = (x, d = 2) => (x == null ? "—" : Number(x).toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }));
 

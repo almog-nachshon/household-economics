@@ -176,7 +176,7 @@ function Status({ now, fmt }) {
     ["איתות אחרון", now.flip ? <>{FLIP[now.flip.kind]} <bdi>{fmt(now.flip.price)}</bdi> · {stamp(now.flip.time, false)}</> : "—"],
     now.plan && ["רווח מאז האיתות", <bdi key="p" className={now.close >= now.plan.entry ? "pos" : "neg"}>{pct(now.close / now.plan.entry - 1)}</bdi>],
     now.dir === 1 ? ["יציאה בסגירה מתחת ל", <><bdi>{fmt(now.low)}</bdi> (<bdi>{pct(now.low / now.close - 1)}</bdi>)</>] : ["קנייה בסגירה מעל", <><bdi>{fmt(Math.max(now.high, now.trend))}</bdi> (<bdi>{pct(Math.max(now.high, now.trend) / now.close - 1)}</bdi>)</>],
-    now.plan && ["יעד (TP 1.5R)", <><bdi>{fmt(now.plan.tp)}</bdi> (<bdi>{pct(now.plan.tp / now.close - 1)}</bdi>)</>],
+    now.plan && ["יעד (TP 3R)", <><bdi>{fmt(now.plan.tp)}</bdi> (<bdi>{pct(now.plan.tp / now.close - 1)}</bdi>)</>],
     ["הקו הצהוב (EMA 200)", <><bdi>{fmt(now.trend)}</bdi> · המחיר {now.aboveTrend ? "מעל" : "מתחת"}</>],
   ].filter(Boolean);
   return (
