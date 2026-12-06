@@ -15,6 +15,7 @@ len = input.int(20, "חלון פריצה (נרות) · Breakout window", minval 
 trendLen = input.int(200, "קו מגמה ארוך (EMA) · Long trend", minval = 50, maxval = 400, group = gSignal)
 buyAboveTrend = input.bool(true, "קנייה רק מעל הקו הצהוב · Buy only above the long trend", group = gSignal)
 alertNow = input.bool(false, "התראה מיידית בנר פתוח (עלולה להתבטל) · Alert immediately", group = gSignal)
+onlyStrong = input.bool(false, "רק קנייה חזקה (בלי ⚠) · Strong BUYs only", group = gSignal)
 gLook = "תצוגה · Display"
 showFill = input.bool(true, "צביעה בין המחיר לקו · Shade to the trail", group = gLook)
 showZones = input.bool(true, "תוכנית עסקה בקנייה (כניסה, SL, TP) · Trade plan", group = gLook)
@@ -43,7 +44,22 @@ var int dir = 0
 dir := close > hi ? 1 : close < lo ? -1 : dir
 flipUp = dir == 1 and nz(dir[1]) != 1
 flipDown = dir == -1 and nz(dir[1]) != -1
-buy = flipUp and (not buyAboveTrend or close > trend)
+// ---- the quality of a BUY, from the learning study (research/learn/learn.py, docs/learn-report.md, 2026-12-06): on
+// 49,303 BUYs of 2,112 stocks since 2011, a BUY was weak when the stock trailed SPY by more than 4.6% over 3 months, or
+// moved less than 1.6% a day (ATR): +0.10R a trade in 2019-2026 against +0.26R for the rest, and the same in 14-15 of 16
+// years. Daily candles only (the study's timeframe).
+daily = timeframe.isdaily
+spyClose = request.security("AMEX:SPY", "D", close, lookahead = barmerge.lookahead_off)
+rel63Raw = (close / close[63] - 1) - (spyClose / spyClose[63] - 1)
+atrRaw = ta.atr(14) / close
+rel63 = daily ? rel63Raw : na
+atrPct = daily ? atrRaw : na
+weakRel = not na(rel63) and rel63 <= -0.046
+weakVol = not na(atrPct) and atrPct <= 0.016
+weak = weakRel or weakVol
+quality = not daily or na(rel63) ? "" : weak ? ui(" ⚠ weak", " ⚠ חלשה") : ui(" ✓ strong", " ✓ חזקה")
+qualityWhy = not daily or na(rel63) ? "" : (weakRel ? ui("weaker than SPY over 3 months ", "חלשה מ-SPY ב-3 חודשים ") + pct(100 * rel63) : ui("vs SPY 3 months ", "מול SPY ב-3 חודשים ") + pct(100 * rel63)) + (weakVol ? ui(" · calm, ATR ", " · שקטה מדי, ATR ") : " · ATR ") + pct(100 * atrPct)
+buy = flipUp and (not buyAboveTrend or close > trend) and (not onlyStrong or not weak)
 sell = flipDown
 strongSell = sell and close < trend
 
@@ -111,7 +127,7 @@ plot(trend, "קו מגמה ארוך · EMA", color = TREND, linewidth = 2)
 
 // ---- BUY / SELL labels with the price ----
 if buy
-    label.new(bar_index, low, "▲ " + ui("BUY ", "קנייה ") + price(close), yloc = yloc.belowbar, style = label.style_label_up, color = UP, textcolor = #0b1220, size = size.normal)
+    label.new(bar_index, low, "▲ " + ui("BUY ", "קנייה ") + price(close) + quality, yloc = yloc.belowbar, style = label.style_label_up, color = weak ? color.new(UP, 45) : UP, textcolor = #0b1220, size = size.normal)
 if stepped
     label.new(bar_index, high, "TP ✓ · SL ↑ " + price(tStop), yloc = yloc.abovebar, style = label.style_label_down, color = GREEN, textcolor = #0b1220, size = size.small)
 if trailExit
@@ -194,7 +210,7 @@ alertcondition(stepped and barstate.isconfirmed, "TP · SL raised · הסטופ 
 alertcondition(trailExit and barstate.isconfirmed, "Raised SL exit · יציאה ב-SL שעלה", "{{ticker}} raised SL exit / יציאה ב-SL שעלה {{close}}")
 freq = alertNow ? alert.freq_once_per_bar : alert.freq_once_per_bar_close
 if buy
-    alert(syminfo.ticker + " · " + timeframe.period + " · BUY / קנייה " + price(close) + " · SL " + price(lo) + " · TP " + price(target), freq)
+    alert(syminfo.ticker + " · " + timeframe.period + " · BUY / קנייה " + price(close) + quality + " · SL " + price(lo) + " · TP " + price(target), freq)
 if stepped
     alert(syminfo.ticker + " · " + timeframe.period + " · TP ✓ / הגיע ל-TP · SL ↑ " + price(tStop) + " · " + ui("next TP ", "TP הבא ") + price(target), freq)
 if trailExit
@@ -234,7 +250,7 @@ nowSell = sell or (live and sell[1]) or trailExit or (live and trailExit[1])
 holding = dir == 1 and not na(entry)
 action = nowBuy ? ui("BUY", "לקנות") : nowSell ? ui("SELL", "למכור") : ui("WAIT", "להמתין")
 trailNow = trailExit or (live and trailExit[1])
-actionNote = nowBuy ? ui("a fresh breakout above the yellow line", "פריצה טרייה מעל הקו הצהוב") : trailNow ? ui("a close under the raised stop: take the profit", "סגירה מתחת לסטופ שעלה: לממש את הרווח") : nowSell ? (strongSell or (live and strongSell[1]) ? ui("strong: below the yellow line too", "חזקה: גם מתחת לקו הצהוב") : ui("a close under the 20-candle low", "סגירה מתחת לשפל 20 הנרות")) : holding and steps > 0 ? ui("in a trade past TP", "בעסקה אחרי TP") + str.tostring(steps) + ui(": the SL is raised to ", ": ה-SL עלה ל-") + price(tStop) : holding ? ui("in a trade: hold above the stop", "בעסקה: מחזיקים מעל הסטופ") : dir == 1 and trailedOut ? ui("profit taken at the raised SL: wait for the next BUY", "מומש ב-SL שעלה: מחכים לקנייה הבאה") : ui("no position: wait for the next BUY", "בלי פוזיציה: מחכים לקנייה הבאה")
+actionNote = nowBuy ? ui("a fresh breakout above the yellow line", "פריצה טרייה מעל הקו הצהוב") + quality + (qualityWhy == "" ? "" : " (" + qualityWhy + ")") : trailNow ? ui("a close under the raised stop: take the profit", "סגירה מתחת לסטופ שעלה: לממש את הרווח") : nowSell ? (strongSell or (live and strongSell[1]) ? ui("strong: below the yellow line too", "חזקה: גם מתחת לקו הצהוב") : ui("a close under the 20-candle low", "סגירה מתחת לשפל 20 הנרות")) : holding and steps > 0 ? ui("in a trade past TP", "בעסקה אחרי TP") + str.tostring(steps) + ui(": the SL is raised to ", ": ה-SL עלה ל-") + price(tStop) : holding ? ui("in a trade: hold above the stop", "בעסקה: מחזיקים מעל הסטופ") : dir == 1 and trailedOut ? ui("profit taken at the raised SL: wait for the next BUY", "מומש ב-SL שעלה: מחכים לקנייה הבאה") : ui("no position: wait for the next BUY", "בלי פוזיציה: מחכים לקנייה הבאה")
 actionColor = nowBuy ? UP : nowSell ? #ff1744 : #fbbf24
 
 if barstate.islast and showTable
